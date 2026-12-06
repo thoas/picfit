@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-spectest/imaging"
+	"github.com/nao1215/imaging"
 	colorful "github.com/lucasb-eyer/go-colorful"
 
 	"github.com/thoas/picfit/constants"
