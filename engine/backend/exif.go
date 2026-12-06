@@ -8,7 +8,7 @@ import (
 	_ "image/png"
 	"io"
 
-	"github.com/go-spectest/imaging"
+	"github.com/nao1215/imaging"
 	"github.com/pkg/errors"
 	"github.com/rwcarlsen/goexif/exif"
 	_ "golang.org/x/image/webp"
