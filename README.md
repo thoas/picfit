@@ -152,6 +152,8 @@ The configuration is a JSON file, or environment variables (see
 - `storage.src` is where source images are read from (with the `path`
   parameter) and where generated images are stored.
 - `storage.dst`, optional, is where generated images are stored instead.
+- `storage.dst-ro`, optional, is where generated images are read from, for
+  instance a read replica of `storage.dst`.
 - `kvstore` remembers which images were already generated, so that each one
   is processed only once.
 
@@ -175,23 +177,159 @@ The configuration is a JSON file, or environment variables (see
 ### Environment variables
 
 Every setting can be given by an environment variable, which wins over the
-configuration file: `PICFIT_` followed by its key in upper case, dots and
-dashes replaced by underscores. Lists are comma-separated; lists of objects
-(`options.allowed_sizes`…) and maps (`sentry.tags`) are given in JSON. Without
-a configuration file, the settings come from the environment alone.
+configuration file. This is the simplest way to configure the
+[Docker image](#docker):
 
 ```sh
-PICFIT_SECRET_KEY=s3cr3t
-PICFIT_PORT=3001
-PICFIT_KVSTORE_TYPE=cache
-PICFIT_STORAGE_SRC_TYPE=s3
-PICFIT_STORAGE_SRC_BUCKET_NAME=images
-PICFIT_STORAGE_DST_LOCATION=thumbnails
-PICFIT_ALLOWED_ORIGINS=https://a.example.com,https://b.example.com
-PICFIT_KVSTORE_REDIS_CLUSTER_ADDRS=10.0.0.1:6379,10.0.0.2:6379
-PICFIT_OPTIONS_ALLOWED_SIZES='[{"width": 100, "height": 100}, {"width": 400}]'
-PICFIT_SENTRY_TAGS='{"env": "production"}'
+docker run --rm -p 3001:3001 \
+  -e PICFIT_SECRET_KEY=s3cr3t \
+  -e PICFIT_KVSTORE_TYPE=cache \
+  -e PICFIT_STORAGE_SRC_TYPE=fs \
+  -e PICFIT_STORAGE_SRC_LOCATION=/images \
+  -v $(pwd)/images:/images \
+  thoas/picfit
 ```
+
+**Naming.** `PICFIT_` followed by the key of the setting in upper case, its
+dots and dashes replaced by underscores: `storage.dst.location` is
+`PICFIT_STORAGE_DST_LOCATION`, `kvstore.redis-cluster.addrs` is
+`PICFIT_KVSTORE_REDIS_CLUSTER_ADDRS`.
+
+**Values.**
+
+| Kind                                 | Format                     | Example                                                          |
+| ------------------------------------ | -------------------------- | ---------------------------------------------------------------- |
+| String, number                       | as is                      | `PICFIT_PORT=3001`                                               |
+| Boolean                              | `true` / `false`, `1` / `0` | `PICFIT_OPTIONS_ENABLE_UPLOAD=true`                              |
+| List of strings or numbers           | comma-separated            | `PICFIT_ALLOWED_ORIGINS=https://a.example.com,https://b.example.com` |
+| List of objects, map                 | JSON                       | `PICFIT_OPTIONS_ALLOWED_SIZES='[{"width": 100}, {"width": 400}]'` |
+
+**Precedence.** A variable overrides the same setting of the configuration
+file, the other settings of the file are kept: `PICFIT_STORAGE_DST_LOCATION`
+changes the location of the destination storage and keeps its other options.
+Without a configuration file, the settings come from the environment alone.
+`PICFIT_CONFIG_PATH` gives the path of the configuration file.
+
+An invalid value stops picfit at startup with an error.
+
+<details>
+<summary><b>All environment variables</b></summary>
+
+**General**
+
+| Variable                 | Setting           | Description                                          |
+| ------------------------ | ----------------- | ---------------------------------------------------- |
+| `PICFIT_CONFIG_PATH`     |                   | Path of the configuration file                       |
+| `PICFIT_PORT`            | `port`            | Port of the server, `3001` by default                |
+| `PICFIT_SECRET_KEY`      | `secret_key`      | Key of the [request signatures](#request-signing)    |
+| `PICFIT_DEBUG`           | `debug`           | Debug mode                                           |
+| `PICFIT_ALLOWED_ORIGINS` | `allowed_origins` | [CORS](#cors) allowed origins                        |
+| `PICFIT_ALLOWED_METHODS` | `allowed_methods` | CORS allowed methods                                 |
+| `PICFIT_ALLOWED_HEADERS` | `allowed_headers` | CORS allowed headers                                 |
+| `PICFIT_LOGGER_LEVEL`    | `logger.level`    | `debug` (default), `info`, `warning` or `error`      |
+| `PICFIT_SENTRY_DSN`      | `sentry.dsn`      | [Sentry](#sentry) DSN                                |
+| `PICFIT_SENTRY_TAGS`     | `sentry.tags`     | Sentry tags, JSON object                             |
+
+**Storages**
+
+`{STORAGE}` is `SRC` (source storage), `DST` (destination storage, the source
+storage by default) or `DST_RO` (storage generated images are read from, the
+destination storage by default, for instance a read replica).
+
+| Variable                                  | Setting                       | Description                                                                 |
+| ----------------------------------------- | ----------------------------- | --------------------------------------------------------------------------- |
+| `PICFIT_STORAGE_{STORAGE}_TYPE`           | `storage.*.type`              | `fs`, `s3`, `dos3`, `gcs`, `http+fs`, `http+s3` or `http+dos3`             |
+| `PICFIT_STORAGE_{STORAGE}_LOCATION`       | `storage.*.location`          | Directory (`fs`) or path prefix in the bucket                               |
+| `PICFIT_STORAGE_{STORAGE}_BASE_URL`       | `storage.*.base_url`          | URL the images are served from, required by the `http+` storages            |
+| `PICFIT_STORAGE_{STORAGE}_BUCKET_NAME`    | `storage.*.bucket_name`       | Bucket (`s3`, `dos3`, `gcs`)                                                |
+| `PICFIT_STORAGE_{STORAGE}_REGION`         | `storage.*.region`            | Region (`s3`, `dos3`)                                                       |
+| `PICFIT_STORAGE_{STORAGE}_ENDPOINT`       | `storage.*.endpoint`          | Endpoint of an S3 compatible service (`s3`)                                 |
+| `PICFIT_STORAGE_{STORAGE}_ACCESS_KEY_ID`  | `storage.*.access_key_id`     | Access key (`s3`, `dos3`)                                                   |
+| `PICFIT_STORAGE_{STORAGE}_SECRET_ACCESS_KEY` | `storage.*.secret_access_key` | Secret key (`s3`, `dos3`), path of the credentials JSON file (`gcs`)     |
+| `PICFIT_STORAGE_{STORAGE}_NAME`           | `storage.*.name`              | Name shown in the logs                                                      |
+
+**Key/value store**
+
+| Variable                                      | Setting                              | Description                                                         |
+| --------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------- |
+| `PICFIT_KVSTORE_TYPE`                         | `kvstore.type`                       | `cache`, `redis`, `redis-cluster` or `redis-roundrobin`             |
+| `PICFIT_KVSTORE_PREFIX`                       | `kvstore.prefix`                     | Prefix of the keys                                                  |
+| `PICFIT_KVSTORE_CACHE_EXPIRATION`             | `kvstore.cache.expiration`           | Expiration of the keys in seconds (`cache`)                         |
+| `PICFIT_KVSTORE_CACHE_CLEANUP_INTERVAL`       | `kvstore.cache.cleanup_interval`     | Interval in seconds between removals of expired keys (`cache`)      |
+| `PICFIT_KVSTORE_REDIS_HOST`                   | `kvstore.redis.host`                 | Host (`redis`)                                                      |
+| `PICFIT_KVSTORE_REDIS_PORT`                   | `kvstore.redis.port`                 | Port (`redis`)                                                      |
+| `PICFIT_KVSTORE_REDIS_PASSWORD`               | `kvstore.redis.password`             | Password (`redis`)                                                  |
+| `PICFIT_KVSTORE_REDIS_DB`                     | `kvstore.redis.db`                   | Database (`redis`)                                                  |
+| `PICFIT_KVSTORE_REDIS_EXPIRATION`             | `kvstore.redis.expiration`           | Expiration of the keys in seconds (`redis`)                         |
+| `PICFIT_KVSTORE_REDIS_CLUSTER_ADDRS`          | `kvstore.redis-cluster.addrs`        | Addresses, `host:port` comma-separated (`redis-cluster`)            |
+| `PICFIT_KVSTORE_REDIS_CLUSTER_PASSWORD`       | `kvstore.redis-cluster.password`     | Password (`redis-cluster`)                                          |
+| `PICFIT_KVSTORE_REDIS_CLUSTER_EXPIRATION`     | `kvstore.redis-cluster.expiration`   | Expiration of the keys in seconds (`redis-cluster`)                 |
+| `PICFIT_KVSTORE_REDIS_ROUNDROBIN_ADDRS`       | `kvstore.redis-roundrobin.addrs`     | Redis URLs such as `redis://:password@host:6379?db=0`, comma-separated (`redis-roundrobin`) |
+| `PICFIT_KVSTORE_REDIS_ROUNDROBIN_EXPIRATION`  | `kvstore.redis-roundrobin.expiration` | Expiration of the keys in seconds (`redis-roundrobin`)             |
+
+**Sharding**
+
+| Variable                | Setting          | Description                                                   |
+| ----------------------- | ---------------- | ------------------------------------------------------------- |
+| `PICFIT_SHARD_DEPTH`    | `shard.depth`    | Number of directories of the generated filenames, `0` by default |
+| `PICFIT_SHARD_WIDTH`    | `shard.width`    | Number of characters per directory, `0` by default            |
+| `PICFIT_SHARD_RESTONLY` | `shard.restonly` | The filename does not repeat the sharding path, `true` by default |
+
+**Image engine**
+
+| Variable                                      | Setting                                  | Description                                                            |
+| --------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------- |
+| `PICFIT_ENGINE_FORMAT`                        | `engine.format`                          | Format forced for every image                                          |
+| `PICFIT_ENGINE_DEFAULT_FORMAT`                | `engine.default_format`                  | Format of the sources picfit cannot write, `png` by default            |
+| `PICFIT_ENGINE_AUTO_FORMATS`                  | `engine.auto_formats`                    | [Automatic formats](#automatic-format), e.g. `avif,webp`               |
+| `PICFIT_ENGINE_QUALITY`                       | `engine.quality`                         | Quality, `95` by default                                               |
+| `PICFIT_ENGINE_JPEG_QUALITY`                  | `engine.jpeg_quality`                    | JPEG quality                                                           |
+| `PICFIT_ENGINE_WEBP_QUALITY`                  | `engine.webp_quality`                    | WebP quality                                                           |
+| `PICFIT_ENGINE_PNG_COMPRESSION`               | `engine.png_compression`                 | PNG compression level                                                  |
+| `PICFIT_ENGINE_MAX_BUFFER_SIZE`               | `engine.max_buffer_size`                 | Maximum buffer size                                                    |
+| `PICFIT_ENGINE_IMAGE_BUFFER_SIZE`             | `engine.image_buffer_size`               | Image buffer size                                                      |
+| `PICFIT_ENGINE_BACKENDS_VIPS_WEIGHT`          | `engine.backends.vips.weight`            | Order of the [vips backend](#backends)                                 |
+| `PICFIT_ENGINE_BACKENDS_VIPS_MIMETYPES`       | `engine.backends.vips.mimetypes`         | Output types handled, e.g. `image/jpeg,image/png,image/webp`           |
+| `PICFIT_ENGINE_BACKENDS_VIPS_CONCURRENCY`     | `engine.backends.vips.concurrency`       | libvips threads per image                                              |
+| `PICFIT_ENGINE_BACKENDS_VIPS_UNTRUSTED_FORMATS` | `engine.backends.vips.untrusted_formats` | `svg`, `jxl`                                                         |
+| `PICFIT_ENGINE_BACKENDS_GOIMAGE_WEIGHT`       | `engine.backends.goimage.weight`         | Order of the goimage backend                                           |
+| `PICFIT_ENGINE_BACKENDS_GOIMAGE_MIMETYPES`    | `engine.backends.goimage.mimetypes`      | Output types handled                                                   |
+| `PICFIT_ENGINE_BACKENDS_GIFSICLE_WEIGHT`      | `engine.backends.gifsicle.weight`        | Order of the gifsicle backend                                          |
+| `PICFIT_ENGINE_BACKENDS_GIFSICLE_MIMETYPES`   | `engine.backends.gifsicle.mimetypes`     | Output types handled                                                   |
+| `PICFIT_ENGINE_BACKENDS_GIFSICLE_PATH`        | `engine.backends.gifsicle.path`          | Path of the `gifsicle` binary                                          |
+
+**Options**
+
+| Variable                                             | Setting                                       | Description                                                                 |
+| ---------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
+| `PICFIT_OPTIONS_ENABLE_UPLOAD`                       | `options.enable_upload`                       | Enables [upload](#upload-1)                                                 |
+| `PICFIT_OPTIONS_ENABLE_DELETE`                       | `options.enable_delete`                       | Enables [deletion](#deletion)                                               |
+| `PICFIT_OPTIONS_ENABLE_CASCADE_DELETE`               | `options.enable_cascade_delete`               | Deletes the generated images with their source                              |
+| `PICFIT_OPTIONS_ENABLE_STATS`                        | `options.enable_stats`                        | Enables `/sys/stats`                                                        |
+| `PICFIT_OPTIONS_ENABLE_HEALTH`                       | `options.enable_health`                       | Enables `/sys/health`                                                       |
+| `PICFIT_OPTIONS_ENABLE_PROMETHEUS`                   | `options.enable_prometheus`                   | Enables `/metrics`                                                          |
+| `PICFIT_OPTIONS_ENABLE_PPROF`                        | `options.enable_pprof`                        | Enables `/debug/pprof/`                                                     |
+| `PICFIT_OPTIONS_ENABLE_CLIENT_HINTS`                 | `options.enable_client_hints`                 | Reads the [Client Hints](#client-hints)                                     |
+| `PICFIT_OPTIONS_PRESETS`                             | `options.presets`                             | [Presets](#presets), JSON object: `'{"thumb": "op=thumbnail&w=200&h=200"}'` |
+| `PICFIT_OPTIONS_ALLOWED_SIZES`                       | `options.allowed_sizes`                       | [Allowed sizes](#allowed-sizes), JSON list                                  |
+| `PICFIT_OPTIONS_ALLOWED_IP_ADDRESSES`                | `options.allowed_ip_addresses`                | [IP addresses](#ip-address-restriction) allowed on the admin endpoints      |
+| `PICFIT_OPTIONS_ALLOWED_SOURCE_HOSTS`                | `options.allowed_source_hosts`                | [Hosts](#source-url-restrictions) a `url` can point to                      |
+| `PICFIT_OPTIONS_BLOCK_PRIVATE_NETWORKS`              | `options.block_private_networks`              | Refuses `url` pointing to private addresses                                 |
+| `PICFIT_OPTIONS_MAX_SOURCE_FILE_SIZE`                | `options.max_source_file_size`                | Maximum size of a source in bytes                                           |
+| `PICFIT_OPTIONS_MAX_IMAGE_PIXELS`                    | `options.max_image_pixels`                    | Maximum number of pixels of a source                                        |
+| `PICFIT_OPTIONS_MAX_IMAGE_DIMENSIONS_WIDTH`          | `options.max_image_dimensions.width`          | Maximum width of a source                                                   |
+| `PICFIT_OPTIONS_MAX_IMAGE_DIMENSIONS_HEIGHT`         | `options.max_image_dimensions.height`         | Maximum height of a source                                                  |
+| `PICFIT_OPTIONS_MAX_ANIMATION_FRAMES`                | `options.max_animation_frames`                | Maximum number of frames of an animation                                    |
+| `PICFIT_OPTIONS_SOURCE_TIMEOUT`                      | `options.source_timeout`                      | Timeout in seconds to download a source, `10` by default                    |
+| `PICFIT_OPTIONS_TRANSFORM_TIMEOUT`                   | `options.transform_timeout`                   | Timeout in seconds of a transformation, `10` by default                     |
+| `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT`            | `options.max_processor_concurrent`            | Maximum number of [concurrent operations](#concurrency-limiter)             |
+| `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT_OPERATIONS` | `options.max_processor_concurrent_operations` | Operations concerned, e.g. `resize,thumbnail,fit`                           |
+| `PICFIT_OPTIONS_FALLBACK_IMAGE_PATH`                 | `options.fallback_image.path`                 | [Fallback image](#fallback-image)                                           |
+| `PICFIT_OPTIONS_FALLBACK_IMAGE_STATUS_CODE`          | `options.fallback_image.status_code`          | Status of the fallback image response, `200` by default                     |
+| `PICFIT_OPTIONS_MIMETYPE_DETECTOR`                   | `options.mimetype_detector`                   | `extension` (default), `sniff` or `fastimage`                               |
+| `PICFIT_OPTIONS_DEFAULT_USER_AGENT`                  | `options.default_user_agent`                  | `User-Agent` used to fetch sources                                          |
+
+</details>
 
 ### Examples
 
@@ -240,7 +378,6 @@ processed only once.
       "access_key_id": "[ACCESS_KEY_ID]",
       "secret_access_key": "[SECRET_ACCESS_KEY]",
       "bucket_name": "[BUCKET_NAME]",
-      "acl": "[ACL]",
       "region": "[REGION_NAME]",
       "location": "path/to/directory",
       "endpoint": "[protocol://service-code.region-code.amazonaws.com]"
@@ -258,9 +395,8 @@ Images are loaded from and stored in the bucket `[BUCKET_NAME]` at
 `path/to/directory`. Keys are stored in Redis, for which you should enable
 [persistence](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/).
 
-`[ACL]` is one of `private`, `public-read`, `public-read-write`,
-`authenticated-read`, `bucket-owner-read`, `bucket-owner-full-control`.
-`[REGION_NAME]` is an AWS region such as `eu-west-1`.
+`[REGION_NAME]` is an AWS region such as `eu-west-1`. Generated images are
+uploaded with the `public-read` ACL.
 
 Filenames are sharded, which is useful with the file system storage:
 
@@ -290,7 +426,7 @@ The `dos3` storage takes the same options as `s3`, with a DigitalOcean region
   "port": 3001,
   "kvstore": {
     "type": "redis-cluster",
-    "redis": {
+    "redis-cluster": {
       "addrs": ["127.0.0.1:6379"],
       "password": ""
     }
@@ -305,7 +441,6 @@ The `dos3` storage takes the same options as `s3`, with a DigitalOcean region
       "access_key_id": "[ACCESS_KEY_ID]",
       "secret_access_key": "[SECRET_ACCESS_KEY]",
       "bucket_name": "[BUCKET_NAME]",
-      "acl": "[ACL]",
       "region": "[REGION_NAME]",
       "location": "path/to/directory",
       "endpoint": "[protocol://service-code.region-code.amazonaws.com]"
@@ -343,7 +478,6 @@ The `dos3` storage takes the same options as `s3`, with a DigitalOcean region
       "access_key_id": "[ACCESS_KEY_ID]",
       "secret_access_key": "[SECRET_ACCESS_KEY]",
       "bucket_name": "[BUCKET_NAME]",
-      "acl": "[ACL]",
       "region": "[REGION_NAME]",
       "location": "path/to/directory"
     }
@@ -440,11 +574,13 @@ Operations can be chained. The first one is described with the regular
 parameters, the next ones by additional `op` parameters whose options are
 separated by `+`, each as `name:value`. Operations are applied in order.
 
-A resize followed by a rotation:
+A smart thumbnail followed by a rotation:
 
 ```
-http://localhost:3001/display?path=path/to/file.png&op=resize&w=100&h=100&op=op:rotate+deg:180
+http://localhost:3001/display?path=photo.jpg&op=thumbnail&w=200&h=200&gravity=smart&op=op:rotate+deg:90
 ```
+
+<img src="docs/examples/multiple.jpg" alt="thumbnail then rotation" width="160">
 
 ### Presets
 
@@ -526,20 +662,49 @@ location of a stored image.
 
 ## Operations
 
-| `op`        | Description                                                         |
-| ----------- | ------------------------------------------------------------------- |
-| `noop`      | Keeps the image as is                                               |
-| `resize`    | Resizes to `w` x `h`; a `0` dimension keeps the aspect ratio        |
-| `thumbnail` | Resizes and crops to exactly `w` x `h`                              |
-| `fit`       | Scales down to fit in `w` x `h`, optionally padded                  |
-| `flip`      | Flips horizontally or vertically                                    |
-| `rotate`    | Rotates by `deg` degrees                                            |
-| `effect`    | Applies a `filter`                                                  |
-| `flat`      | Draws images on the result of the previous operation                |
+| `op`        | Description                                                  |
+| ----------- | ------------------------------------------------------------ |
+| `noop`      | Keeps the image as is                                        |
+| `resize`    | Resizes to `w` x `h`; a `0` dimension keeps the aspect ratio |
+| `thumbnail` | Resizes and crops to exactly `w` x `h`                       |
+| `fit`       | Scales down to fit in `w` x `h`, optionally padded           |
+| `flip`      | Flips horizontally or vertically                             |
+| `rotate`    | Rotates by `deg` degrees                                     |
+| `effect`    | Applies a `filter`                                           |
+| `flat`      | Draws images on the result of the previous operation         |
+
+The examples below use this 600x400 photo, stored as `photo.jpg` in the
+source storage:
+
+<img src="docs/examples/photo.jpg" alt="Source photo" width="300">
+
+### Resize
+
+Resizes the image to `w` x `h`. When one of them is `0` or missing, it is
+computed to keep the aspect ratio; when both are given, the image is
+stretched.
+
+- `w`, `h`: size of the image
+
+<table>
+  <tr>
+    <th><code>op=resize&amp;w=300</code></th>
+    <th><code>op=resize&amp;w=200&amp;h=200</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/examples/resize.jpg" alt="resize w=300" width="300"></td>
+    <td><img src="docs/examples/resize-wh.jpg" alt="resize w=200 h=200" width="200"></td>
+  </tr>
+</table>
+
+```
+/display?path=photo.jpg&op=resize&w=300
+/display/resize/300x0/photo.jpg
+```
 
 ### Thumbnail
 
-Scales the image and crops it to the requested width and height.
+Scales the image and crops it to exactly the requested width and height.
 
 - `w`, `h`: size of the thumbnail
 - `focal`: point of the image to keep in view, `x,y` from `0` (left, top) to
@@ -550,9 +715,28 @@ Scales the image and crops it to the requested width and height.
   libvips) or `entropy` (the area with the most details)
 
 The part kept is the largest one of the requested shape, as centered on the
-focal point as the image allows: `focal=0.3,0.6` keeps a face on the left of a
-landscape in a square thumbnail. `smart` and `entropy` require the `vips`
+focal point as the image allows. `smart` and `entropy` require the `vips`
 backend.
+
+<table>
+  <tr>
+    <th>default (<code>center</code>)</th>
+    <th><code>gravity=west</code></th>
+    <th><code>gravity=smart</code></th>
+    <th><code>focal=0.7,0.3</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/examples/thumbnail.jpg" alt="thumbnail" width="160"></td>
+    <td><img src="docs/examples/thumbnail-west.jpg" alt="thumbnail gravity=west" width="160"></td>
+    <td><img src="docs/examples/thumbnail-smart.jpg" alt="thumbnail gravity=smart" width="160"></td>
+    <td><img src="docs/examples/thumbnail-focal.jpg" alt="thumbnail focal=0.7,0.3" width="160"></td>
+  </tr>
+</table>
+
+```
+/display?path=photo.jpg&op=thumbnail&w=200&h=200&gravity=smart
+/display?path=photo.jpg&op=thumbnail&w=200&h=200&focal=0.7,0.3
+```
 
 ### Fit
 
@@ -565,31 +749,98 @@ aspect ratio. It never scales the image up.
   for formats with an alpha channel, white for JPEG and BMP
 - `gravity`: position of the image in the padding, `center` by default
 
-`/display?path=photo.jpg&op=fit&w=400&h=400&extend=1&bg=ffffff` returns a
-400x400 image with the photo centered on a white background.
+<table>
+  <tr>
+    <th><code>op=fit&amp;w=200&amp;h=200</code></th>
+    <th><code>op=fit&amp;w=200&amp;h=200&amp;extend=1&amp;bg=1f2937</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/examples/fit.jpg" alt="fit" width="200"></td>
+    <td><img src="docs/examples/fit-extend.jpg" alt="fit with extend" width="200"></td>
+  </tr>
+</table>
+
+```
+/display?path=photo.jpg&op=fit&w=200&h=200&extend=1&bg=1f2937
+```
 
 ### Flip
 
 - `pos`: `h` flips horizontally (left to right), `v` vertically (top to bottom)
 
+<table>
+  <tr>
+    <th><code>op=flip&amp;pos=h</code></th>
+    <th><code>op=flip&amp;pos=v</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/examples/flip-h.jpg" alt="flip horizontally" width="300"></td>
+    <td><img src="docs/examples/flip-v.jpg" alt="flip vertically" width="300"></td>
+  </tr>
+</table>
+
+```
+/display?path=photo.jpg&op=flip&pos=h
+```
+
 ### Rotate
 
-- `deg`: rotation degree
+- `deg`: rotation degree, `90`, `180` or `270`, counterclockwise
+
+<table>
+  <tr>
+    <th><code>op=rotate&amp;deg=90</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/examples/rotate.jpg" alt="rotate 90 degrees" width="200"></td>
+  </tr>
+</table>
+
+```
+/display?path=photo.jpg&op=rotate&deg=90
+```
 
 ### Effect
 
 - `filter`: `blur`
+
+<table>
+  <tr>
+    <th><code>op=effect&amp;filter=blur</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/examples/effect.jpg" alt="blur effect" width="300"></td>
+  </tr>
+</table>
+
+```
+/display?path=photo.jpg&op=effect&filter=blur
+```
 
 ### Flat
 
 Draws one or more images on the result of the previous operation. It can only
 be used with [multiple operations](#multiple-operations).
 
-- `path`: foreground image path, can be repeated
-- `pos`: destination rectangle
+- `path`: foreground image path in the source storage, can be repeated
+- `pos`: destination rectangle `x0.y0.x1.y1`, in percent of the background
+  (from `0` to `100`); the foreground is resized to fit in it and centered
 - `color`: foreground color in hex (without `#`), transparent by default
 
-See [docs/flat.md](docs/flat.md) for details.
+<table>
+  <tr>
+    <th><code>op=resize&amp;w=300&amp;h=200&amp;op=op:flat+path:logo.png+pos:75.60.95.95</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/examples/flat.jpg" alt="flat with a logo" width="300"></td>
+  </tr>
+</table>
+
+```
+/display?path=photo.jpg&op=resize&w=300&h=200&op=op:flat+path:logo.png+pos:75.60.95.95
+```
+
+See [docs/flat.md](docs/flat.md) for several foreground images.
 
 ## Methods
 
