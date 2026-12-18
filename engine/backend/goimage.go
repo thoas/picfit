@@ -14,7 +14,7 @@ import (
 
 	"github.com/thoas/picfit/constants"
 
-	"github.com/go-spectest/imaging"
+	"github.com/nao1215/imaging"
 
 	imagefile "github.com/thoas/picfit/image"
 

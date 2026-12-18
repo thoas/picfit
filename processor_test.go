@@ -20,7 +20,7 @@ import (
 
 	"github.com/cstockton/go-conv"
 
-	"github.com/go-spectest/imaging"
+	"github.com/nao1215/imaging"
 
 	"github.com/stretchr/testify/assert"
 
