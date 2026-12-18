@@ -12,6 +12,9 @@ import (
 // MethodNotImplementedError is an error returned if method is not implemented
 var MethodNotImplementedError = errors.New("Not implemented")
 
+// ErrInvalidOptions wraps the errors of options a backend cannot apply, answered with 400.
+var ErrInvalidOptions = errors.New("invalid options")
+
 // Options is the engine options
 type Options struct {
 	// Background is the hex color of the area added by Extend, empty for the default.

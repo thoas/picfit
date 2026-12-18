@@ -3,12 +3,16 @@ package picfit_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	stdimage "image"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -150,7 +154,7 @@ func TestNewSourceFormats(t *testing.T) {
 	t.Run("svg requires untrusted_formats", func(t *testing.T) {
 		location := fmt.Sprintf("http://example.com/display?url=%s/logo.svg&op=resize&w=60&fmt=png", ts.URL)
 		res := serve(t, content, location, nil)
-		assert.Equal(t, http.StatusInternalServerError, res.Code, "no backend reads svg")
+		assert.Equal(t, http.StatusUnprocessableEntity, res.Code, "no backend reads svg")
 
 		enabled := `{"port": 3001, "engine": {"backends": {"vips": {"mimetypes": ["image/png"], "untrusted_formats": ["svg"]}}}}`
 		defer func() { require.NoError(t, backend.BlockVipsFormats([]string{"svg"})) }()
@@ -339,4 +343,228 @@ func TestFallbackImage(t *testing.T) {
 			assert.ErrorContains(t, err, "fallback_image")
 		})
 	}
+}
+
+// slowImageServer serves the fixtures after delay and counts the downloads.
+func slowImageServer(delay time.Duration, downloads *atomic.Int32) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			downloads.Add(1)
+		}
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+			return
+		}
+		switch r.URL.Path {
+		case "/error":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			http.ServeFile(w, r, "tests/fixtures"+r.URL.Path)
+		}
+	}))
+}
+
+func TestErrors(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+	var downloads atomic.Int32
+	slow := slowImageServer(2*time.Second, &downloads)
+	defer slow.Close()
+
+	content := `{"port": 3001, "engine": {` + vipsBackends + `}, "options": {"source_timeout": 1}}`
+	for _, tt := range []struct {
+		name     string
+		location string
+		status   int
+		body     string
+	}{
+		{"source error status", fmt.Sprintf("/display?url=%s/missing.jpg&op=resize&w=50", ts.URL), http.StatusBadGateway, "Source image cannot be retrieved"},
+		{"source unreachable", "/display?url=http://127.0.0.1:1/a.jpg&op=resize&w=50", http.StatusBadGateway, "Source image cannot be retrieved"},
+		{"source timeout", fmt.Sprintf("/display?url=%s/schwarzy.jpg&op=resize&w=50", slow.URL), http.StatusGatewayTimeout, "Source image retrieval timed out"},
+		{"corrupt image", fmt.Sprintf("/display?url=%s/corrupt.jpg&op=resize&w=50", ts.URL), http.StatusUnprocessableEntity, "Image cannot be processed"},
+		{"unknown format", fmt.Sprintf("/display?url=%s/schwarzy.jpg&op=resize&w=50&fmt=bpg", ts.URL), http.StatusBadRequest, "fmt"},
+		{"quality", fmt.Sprintf("/display?url=%s/schwarzy.jpg&op=resize&w=50&q=200", ts.URL), http.StatusBadRequest, "q"},
+		{"width", fmt.Sprintf("/display?url=%s/schwarzy.jpg&op=resize&w=abc", ts.URL), http.StatusBadRequest, "w"},
+		{"flip without position", fmt.Sprintf("/display?url=%s/schwarzy.jpg&op=flip", ts.URL), http.StatusBadRequest, "pos"},
+		{"flip position", fmt.Sprintf("/display?url=%s/schwarzy.jpg&op=flip&pos=x", ts.URL), http.StatusBadRequest, "flip"},
+		{"rotate degree", fmt.Sprintf("/display?url=%s/schwarzy.jpg&op=rotate&deg=45", ts.URL), http.StatusBadRequest, "degree"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res := serve(t, content, "http://example.com"+tt.location, nil)
+			assert.Equal(t, tt.status, res.Code, res.Body.String())
+			assert.Contains(t, res.Body.String(), tt.body)
+			assert.NotContains(t, res.Body.String(), "127.0.0.1", "the response does not leak the source url")
+		})
+	}
+}
+
+func TestCoalescedRequests(t *testing.T) {
+	var downloads atomic.Int32
+	slow := slowImageServer(300*time.Millisecond, &downloads)
+	defer slow.Close()
+
+	content := `{"port": 3001, "engine": {` + vipsBackends + `}}`
+	location := fmt.Sprintf("http://example.com/display?url=%s/schwarzy.jpg&op=resize&w=50", slow.URL)
+	tests.Run(t, func(t *testing.T, suite *tests.Suite) {
+		srv, err := server.New(context.Background(), suite.Config)
+		require.NoError(t, err)
+
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				request, err := http.NewRequest(http.MethodGet, location, nil)
+				require.NoError(t, err)
+				res := httptest.NewRecorder()
+				srv.ServeHTTP(res, request)
+				assert.Equal(t, http.StatusOK, res.Code, res.Body.String())
+				cfg, _, err := stdimage.DecodeConfig(bytes.NewReader(res.Body.Bytes()))
+				if assert.NoError(t, err) {
+					assert.Equal(t, 50, cfg.Width)
+				}
+			})
+		}
+		wg.Wait()
+	}, tests.WithConfig(content))
+
+	assert.Equal(t, int32(1), downloads.Load(), "the identical requests share one download")
+}
+
+func TestCacheControl(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+	location := fmt.Sprintf("http://example.com/display?url=%s/schwarzy.jpg&op=resize&w=50", ts.URL)
+
+	res := serve(t, `{"port": 3001}`, location, nil)
+	require.Equal(t, http.StatusOK, res.Code)
+	assert.Equal(t, "must-revalidate", res.Header().Get("Cache-Control"))
+
+	res = serve(t, `{"port": 3001, "options": {"cache_control": "public, max-age=31536000, immutable"}}`, location, nil)
+	require.Equal(t, http.StatusOK, res.Code)
+	assert.Equal(t, "public, max-age=31536000, immutable", res.Header().Get("Cache-Control"))
+}
+
+func TestOnlyPresets(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+
+	content := `{"port": 3001, "options": {"only_presets": true, "presets": {"thumb": "op=thumbnail&w=60&h=40"}}}`
+	base := fmt.Sprintf("http://example.com/display?url=%s/schwarzy.jpg", ts.URL)
+
+	res := serve(t, content, base+"&preset=thumb", nil)
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+
+	for _, query := range []string{"&preset=thumb&w=100", "&op=resize&w=100"} {
+		res := serve(t, content, base+query, nil)
+		assert.Equal(t, http.StatusBadRequest, res.Code, query)
+	}
+
+	cfg, err := config.LoadFromContent(`{"port": 3001, "options": {"only_presets": true}}`)
+	require.NoError(t, err)
+	_, err = server.New(context.Background(), cfg)
+	assert.ErrorContains(t, err, "only_presets")
+}
+
+func TestSignatureAlgorithms(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+
+	query := url.Values{"url": {ts.URL + "/schwarzy.jpg"}, "op": {"resize"}, "w": {"50"}}.Encode()
+	sha1Location := "http://example.com/display?" + query + "&sig=" + signature.SignWith(signature.SHA1, "secret", query)
+	sha256Location := "http://example.com/display?" + query + "&sig=" + signature.SignWith(signature.SHA256, "secret", query)
+
+	for _, tt := range []struct {
+		name     string
+		content  string
+		location string
+		status   int
+	}{
+		{"sha1 by default", `{"port": 3001, "secret_key": "secret"}`, sha1Location, http.StatusOK},
+		{"sha256 by default", `{"port": 3001, "secret_key": "secret"}`, sha256Location, http.StatusOK},
+		{"sha256 only", `{"port": 3001, "secret_key": "secret", "options": {"signature_algorithms": ["sha256"]}}`, sha256Location, http.StatusOK},
+		{"sha1 refused", `{"port": 3001, "secret_key": "secret", "options": {"signature_algorithms": ["sha256"]}}`, sha1Location, http.StatusUnauthorized},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res := serve(t, tt.content, tt.location, nil)
+			assert.Equal(t, tt.status, res.Code, res.Body.String())
+		})
+	}
+
+	cfg, err := config.LoadFromContent(`{"port": 3001, "options": {"signature_algorithms": ["md5"]}}`)
+	require.NoError(t, err)
+	_, err = server.New(context.Background(), cfg)
+	assert.ErrorContains(t, err, "signature_algorithms")
+}
+
+func TestFallbackImageURL(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+
+	content := fmt.Sprintf(`{"port": 3001, "options": {"fallback_image": {"url": "%s/avatar.png"}}}`, ts.URL)
+	location := fmt.Sprintf("http://example.com/display?url=%s/missing.jpg&op=resize&w=40", ts.URL)
+	res := serve(t, content, location, nil)
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	assert.Equal(t, "no-cache", res.Header().Get("Cache-Control"))
+	cfg, format, err := stdimage.DecodeConfig(bytes.NewReader(res.Body.Bytes()))
+	require.NoError(t, err)
+	assert.Equal(t, "png", format)
+	assert.Equal(t, 40, cfg.Width)
+
+	for name, fallback := range map[string]string{
+		"missing image": fmt.Sprintf(`{"url": "%s/missing.png"}`, ts.URL),
+		"invalid url":   `{"url": "ftp://example.com/a.png"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := config.LoadFromContent(`{"port": 3001, "options": {"fallback_image": ` + fallback + `}}`)
+			require.NoError(t, err)
+			_, err = picfit.NewProcessor(context.Background(), cfg)
+			assert.ErrorContains(t, err, "fallback_image")
+		})
+	}
+}
+
+func TestInfo(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+	content := `{"port": 3001, "options": {"enable_info": true}}`
+
+	for _, tt := range []struct {
+		fixture string
+		want    picfit.SourceInfo
+	}{
+		{"schwarzy.jpg", picfit.SourceInfo{Width: 500, Height: 357, Format: "jpeg", MimeType: "image/jpeg", Frames: 1}},
+		{"giphy.webp", picfit.SourceInfo{Width: 100, Height: 75, Format: "webp", MimeType: "image/webp", Frames: 37}},
+	} {
+		t.Run(tt.fixture, func(t *testing.T) {
+			res := serve(t, content, fmt.Sprintf("http://example.com/info?url=%s/%s", ts.URL, tt.fixture), nil)
+			require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+			var info picfit.SourceInfo
+			require.NoError(t, json.Unmarshal(res.Body.Bytes(), &info))
+			assert.Positive(t, info.Size)
+			info.Size = 0
+			assert.Equal(t, tt.want, info)
+		})
+	}
+
+	res := serve(t, content, fmt.Sprintf("http://example.com/info?url=%s/corrupt.jpg", ts.URL), nil)
+	assert.Equal(t, http.StatusUnprocessableEntity, res.Code)
+
+	res = serve(t, `{"port": 3001}`, fmt.Sprintf("http://example.com/info?url=%s/schwarzy.jpg", ts.URL), nil)
+	assert.Equal(t, http.StatusNotFound, res.Code, "disabled by default")
+}
+
+func TestStageMetrics(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+	content := `{"port": 3001, "options": {"enable_prometheus": true}}`
+
+	res := serve(t, content, fmt.Sprintf("http://example.com/display?url=%s/schwarzy.jpg&op=resize&w=50", ts.URL), nil)
+	require.Equal(t, http.StatusOK, res.Code)
+
+	res = serve(t, content, "http://example.com/metrics", nil)
+	require.Equal(t, http.StatusOK, res.Code)
+	for _, stage := range []string{"fetch", "check", "transform"} {
+		assert.Contains(t, res.Body.String(), fmt.Sprintf(`picfit_stage_seconds_count{stage=%q}`, stage))
+	}
+	assert.Contains(t, res.Body.String(), "picfit_coalesced_requests_total")
 }

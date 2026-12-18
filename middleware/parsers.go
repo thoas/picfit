@@ -13,6 +13,7 @@ import (
 	"github.com/thoas/picfit"
 	"github.com/thoas/picfit/constants"
 	"github.com/thoas/picfit/engine"
+	"github.com/thoas/picfit/failure"
 	httppkg "github.com/thoas/picfit/http"
 	"github.com/thoas/picfit/image"
 	"github.com/thoas/picfit/util"
@@ -110,7 +111,11 @@ func URLParser(mimetypeDetectorType string, processor *picfit.Processor) gin.Han
 		if storeKey := c.MustGet("key").(string); storeKey != "" {
 			exists, err := processor.KeyExists(c.Request.Context(), storeKey)
 			if err != nil {
+				// the response was empty with a 200 status
+				c.Error(err)
+				c.String(http.StatusServiceUnavailable, failure.ErrStoreUnavailable.Error())
 				c.Abort()
+				return
 			}
 			if exists {
 				c.Next()

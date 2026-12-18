@@ -18,8 +18,12 @@ import (
 	"github.com/thoas/picfit/payload"
 )
 
+// defaultCacheControl is the Cache-Control header of the images displayed when options.cache_control is empty.
+const defaultCacheControl = "must-revalidate"
+
 type handlers struct {
-	processor *picfit.Processor
+	processor    *picfit.Processor
+	cacheControl string
 }
 
 func (h handlers) stats(c *gin.Context) {
@@ -76,7 +80,7 @@ func (h handlers) display(c *gin.Context) error {
 	}
 
 	if _, ok := file.Headers["Cache-Control"]; !ok {
-		c.Header("Cache-Control", "must-revalidate")
+		c.Header("Cache-Control", h.cacheControl)
 	}
 	defer func() {
 		file.Close()
@@ -87,6 +91,18 @@ func (h handlers) display(c *gin.Context) error {
 	}
 	c.DataFromReader(status, -1, file.ContentType(), file.HTTPStream, nil)
 
+	return nil
+}
+
+// info returns the dimensions, format and number of frames of a source
+func (h handlers) info(c *gin.Context) error {
+	info, err := h.processor.Info(c)
+	if err != nil {
+		return err
+	}
+
+	c.Header("Cache-Control", h.cacheControl)
+	c.JSON(http.StatusOK, info)
 	return nil
 }
 

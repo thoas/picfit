@@ -45,6 +45,11 @@ func main() {
 					Name:  "key",
 					Usage: "The signing key",
 				},
+				cli.StringFlag{
+					Name:  "algorithm",
+					Value: string(signature.SHA1),
+					Usage: "The signature algorithm: sha1 or sha256",
+				},
 			},
 			Action: func(c *cli.Context) {
 				key := c.String("key")
@@ -60,14 +65,22 @@ func main() {
 
 				queryString := c.Args()[0]
 
-				sig, err := signature.SignRaw(key, queryString)
+				algorithms, err := signature.ParseAlgorithms([]string{c.String("algorithm")})
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err.Error())
+					os.Exit(1)
+				}
+				algorithm := algorithms[0]
+
+				sig, err := signature.SignRawWith(algorithm, key, queryString)
 
 				if err != nil {
 					fmt.Println(err.Error())
 					os.Exit(1)
 				}
 
-				appended := signature.AppendSign(key, queryString)
+				// the server verifies the signature of the sorted query string
+				appended := fmt.Sprintf("%s&sig=%s", queryString, sig)
 
 				fmt.Fprintf(os.Stdout, "Query String: %s\n", queryString)
 				fmt.Fprintf(os.Stdout, "Signature: %s\n", sig)

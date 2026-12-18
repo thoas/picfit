@@ -13,10 +13,13 @@ import (
 )
 
 // Security wraps the request and confront sent parameters with secret key
-func Security(secretKey string) gin.HandlerFunc {
+func Security(secretKey string, algorithms []signature.Algorithm) gin.HandlerFunc {
+	if len(algorithms) == 0 {
+		algorithms = signature.Algorithms
+	}
 	return func(c *gin.Context) {
 		if secretKey != "" {
-			if !signature.VerifyParameters(secretKey, c.MustGet("parameters").(map[string]any)) {
+			if !signature.VerifyParametersWith(secretKey, c.MustGet("parameters").(map[string]any), algorithms) {
 				c.String(http.StatusUnauthorized, "Invalid signature")
 				c.Abort()
 				return

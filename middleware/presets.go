@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -75,9 +76,41 @@ func (p Presets) Apply(params map[string]any, names string) error {
 	return nil
 }
 
+// presetOnlyParams are the parameters a request can have with only_presets.
+var presetOnlyParams = []string{
+	"path",
+	"url",
+	constants.ForceParamName,
+	constants.PresetParamName,
+	constants.SigParamName,
+}
+
+// ExpanderOptions configure ParametersExpander.
+type ExpanderOptions struct {
+	Presets Presets
+	// ClientHints applies the DPR and Width client hints.
+	ClientHints bool
+	// OnlyPresets refuses the requests with other parameters than presets and the source.
+	OnlyPresets bool
+}
+
+// checkOnlyPresets returns an error when params do not come from presets only.
+func checkOnlyPresets(params map[string]any) error {
+	for name := range params {
+		if !slices.Contains(presetOnlyParams, name) {
+			return fmt.Errorf("parameter %q is not allowed, only presets are", name)
+		}
+	}
+	if _, ok := params[constants.PresetParamName]; !ok {
+		return fmt.Errorf("parameter %q is required", constants.PresetParamName)
+	}
+	return nil
+}
+
 // ParametersExpander completes the parameters of the request with its presets and client hints,
 // once the signature of the request is verified, and updates the cache key.
-func ParametersExpander(presets Presets, clientHints bool) gin.HandlerFunc {
+func ParametersExpander(opts ExpanderOptions) gin.HandlerFunc {
+	presets, clientHints := opts.Presets, opts.ClientHints
 	return func(c *gin.Context) {
 		value, ok := c.Get("parameters")
 		if !ok {
@@ -86,6 +119,14 @@ func ParametersExpander(presets Presets, clientHints bool) gin.HandlerFunc {
 		}
 		params := value.(map[string]any)
 		changed := false
+
+		if opts.OnlyPresets {
+			if err := checkOnlyPresets(params); err != nil {
+				c.String(http.StatusBadRequest, err.Error())
+				c.Abort()
+				return
+			}
+		}
 
 		if names, ok := params[constants.PresetParamName].(string); ok {
 			if err := presets.Apply(params, names); err != nil {
