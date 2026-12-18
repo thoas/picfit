@@ -1,8 +1,7 @@
 ROOT_DIR := $(shell dirname $(realpath $(lastword $(MAKEFILE_LIST))))
-VERSION=$(awk '/Version/ { gsub("\"", ""); print $NF }' ${ROOT_DIR}/application/constants.go)
-
 branch = $(shell git rev-parse --abbrev-ref HEAD)
 commitMessage = $(shell git log -1 --pretty=%B)
+version = $(shell git describe --tags --always)
 commit = $(shell git log --pretty=format:'%h' -n 1)
 now = $(shell date "+%Y-%m-%d %T UTC%z")
 compiler = $(shell go version)
@@ -36,6 +35,7 @@ build:
 	@(echo "-> Compiling picfit binary")
 	@(mkdir -p $(BIN_DIR))
 	go build -ldflags "\
+		-X github.com/thoas/picfit/constants.Version=$(version) \
 		-X github.com/thoas/picfit/constants.Branch=$(branch) \
 		-X github.com/thoas/picfit/constants.Revision=$(commit) \
 		-X 'github.com/thoas/picfit/constants.BuildTime=$(now)' \
@@ -50,6 +50,7 @@ build-static:
 	@(echo "-> Creating statically linked binary...")
 	mkdir -p $(BIN_DIR)
 	go build -ldflags "\
+		-X github.com/thoas/picfit/constants.Version=$(version) \
 		-X github.com/thoas/picfit/constants.Branch=$(branch) \
 		-X github.com/thoas/picfit/constants.Revision=$(commit) \
 		-X 'github.com/thoas/picfit/constants.BuildTime=$(now)' \
