@@ -10,8 +10,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/thoas/picfit/constants"
 	"github.com/thoas/picfit/engine/backend"
 	"github.com/thoas/picfit/failure"
+	"github.com/thoas/picfit/image"
 )
 
 // SourceInfo describes a source image.
@@ -30,7 +32,11 @@ type SourceInfo struct {
 func (p *Processor) Info(c *gin.Context) (*SourceInfo, error) {
 	ctx := c.Request.Context()
 	req := sourceRequest{qs: c.MustGet("parameters").(map[string]any)}
-	if value := c.Query("url"); value != "" {
+	value, err := SourceURL(c)
+	if err != nil {
+		return nil, invalidParameter(constants.URLBase64ParamName, err.Error())
+	}
+	if value != "" {
 		u, err := url.Parse(value)
 		if err != nil {
 			return nil, invalidParameter("url", "is not a valid url")
@@ -64,6 +70,19 @@ func (p *Processor) Info(c *gin.Context) (*SourceInfo, error) {
 // or else with Go.
 func probeInfo(data []byte) (*SourceInfo, error) {
 	info := &SourceInfo{Size: len(data), MimeType: http.DetectContentType(data), Frames: 1}
+
+	if image.IsICO(data) {
+		converted, err := image.ICOToPNG(data)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", failure.ErrUnprocessableImage, err)
+		}
+		config, _, err := imagepkg.DecodeConfig(bytes.NewReader(converted))
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", failure.ErrUnprocessableImage, err)
+		}
+		info.Width, info.Height, info.Format = config.Width, config.Height, "ico"
+		return info, nil
+	}
 
 	if vipsInfo, err := backend.Probe(data); err == nil {
 		info.Width, info.Height, info.Format = vipsInfo.Width, vipsInfo.Height, vipsInfo.Format

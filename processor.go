@@ -15,6 +15,7 @@ import (
 	"os"
 	filepathpkg "path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -396,6 +397,11 @@ func (p *Processor) process(ctx context.Context, req sourceRequest) (*processed,
 		log      = p.Logger.With(slog.String("key", storeKey))
 	)
 
+	maxBytes, err := parseMaxBytes(qs)
+	if err != nil {
+		return nil, err
+	}
+
 	starttime := time.Now()
 	file, filepath, err := p.source(ctx, req)
 	fallback := false
@@ -422,6 +428,10 @@ func (p *Processor) process(ctx context.Context, req sourceRequest) (*processed,
 	}
 	endtime := time.Now()
 	observeStage(stageFetch, starttime)
+
+	if err := convertICO(file); err != nil {
+		return nil, err
+	}
 
 	checkstart := time.Now()
 	sourceconfig, sourceformat, err := decodeConfig(file)
@@ -510,13 +520,18 @@ func (p *Processor) process(ctx context.Context, req sourceRequest) (*processed,
 	ctxtimeout, cancel := context.WithTimeout(ctx, time.Second*time.Duration(p.config.Options.TransformTimeout))
 	defer cancel()
 
-	buf := bytes.Buffer{}
-	_, err = p.engine.Transform(ctxtimeout, &buf, parameters.output, parameters.operations)
+	var data []byte
+	if maxBytes > 0 && lossy(parameters.operations) {
+		data, err = p.transformUnder(ctxtimeout, parameters, maxBytes)
+	} else {
+		buf := bytes.Buffer{}
+		_, err = p.engine.Transform(ctxtimeout, &buf, parameters.output, parameters.operations)
+		data = buf.Bytes()
+	}
 	if err != nil {
 		return nil, transformError(ctx, ctxtimeout, err)
 	}
 	observeStage(stageTransform, starttime)
-	data := buf.Bytes()
 
 	filename := p.ShardFilename(storeKey)
 	file.Filepath = fmt.Sprintf("%s.%s", filename, file.Format())
@@ -557,6 +572,107 @@ func (p *Processor) process(ctx context.Context, req sourceRequest) (*processed,
 		slog.Duration("duration", endtime.Sub(starttime)))
 
 	return &processed{file: file, data: data}, nil
+}
+
+// convertICO converts an icon source to png, which the backends read.
+func convertICO(file *image.ImageFile) error {
+	if file.Format() != "ico" || file.Stream == nil {
+		return nil
+	}
+	data, err := io.ReadAll(file.Stream)
+	file.Stream.Close()
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	converted, err := image.ICOToPNG(data)
+	if err != nil {
+		return fmt.Errorf("%w: %w", failure.ErrUnprocessableImage, err)
+	}
+	file.Stream = io.NopCloser(bytes.NewReader(converted))
+	if file.Headers == nil {
+		file.Headers = map[string]string{}
+	}
+	file.Headers["Content-Type"] = "image/png"
+	file.Filepath = strings.TrimSuffix(file.Filepath, filepathpkg.Ext(file.Filepath)) + ".png"
+	return nil
+}
+
+// minMaxBytesQuality is the lowest quality max_bytes goes down to.
+const minMaxBytesQuality = 10
+
+// parseMaxBytes parses the max_bytes parameter, 0 when absent.
+func parseMaxBytes(qs map[string]any) (int, error) {
+	value, ok := qs[constants.MaxBytesParamName].(string)
+	if !ok || value == "" {
+		return 0, nil
+	}
+	maxBytes, err := strconv.Atoi(value)
+	if err != nil || maxBytes <= 0 {
+		return 0, invalidParameter(constants.MaxBytesParamName, "should be a positive integer")
+	}
+	return maxBytes, nil
+}
+
+// lossy reports whether the output format has a quality which lowers its size.
+func lossy(operations []engine.EngineOperation) bool {
+	if len(operations) == 0 || operations[len(operations)-1].Options == nil {
+		return false
+	}
+	switch operations[len(operations)-1].Options.Format {
+	case image.JPEG, image.WEBP, image.AVIF, image.JXL:
+		return true
+	}
+	return false
+}
+
+// transformUnder transforms the image with the highest quality whose result is at most maxBytes,
+// found by a binary search between the requested quality and minMaxBytesQuality.
+// When no quality is low enough, the result of the lowest quality is returned.
+func (p *Processor) transformUnder(ctx context.Context, parameters *Parameters, maxBytes int) ([]byte, error) {
+	source, err := io.ReadAll(parameters.output.Stream)
+	if err != nil {
+		return nil, err
+	}
+	transform := func(quality int) ([]byte, error) {
+		for i := range parameters.operations {
+			if parameters.operations[i].Options != nil {
+				parameters.operations[i].Options.Quality = quality
+			}
+		}
+		parameters.output.Stream = io.NopCloser(bytes.NewReader(source))
+		buf := bytes.Buffer{}
+		_, err := p.engine.Transform(ctx, &buf, parameters.output, parameters.operations)
+		return buf.Bytes(), err
+	}
+
+	quality := parameters.operations[len(parameters.operations)-1].Options.Quality
+	data, err := transform(quality)
+	if err != nil || len(data) <= maxBytes || quality <= minMaxBytesQuality {
+		return data, err
+	}
+
+	var best []byte
+	low, high := minMaxBytesQuality, quality-1
+	for low <= high {
+		mid := (low + high) / 2
+		attempt, err := transform(mid)
+		if err != nil {
+			return nil, err
+		}
+		if len(attempt) <= maxBytes {
+			best, low = attempt, mid+1
+		} else {
+			high = mid - 1
+			if mid == minMaxBytesQuality {
+				// the smallest result possible
+				data = attempt
+			}
+		}
+	}
+	if best != nil {
+		return best, nil
+	}
+	return data, nil
 }
 
 // sourceError classifies an error retrieving the source.

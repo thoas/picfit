@@ -3,8 +3,12 @@ package server
 import (
 	"context"
 	"fmt"
+	"mime"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"github.com/mholt/binding"
@@ -15,6 +19,7 @@ import (
 	"github.com/thoas/picfit"
 	"github.com/thoas/picfit/constants"
 	"github.com/thoas/picfit/failure"
+	"github.com/thoas/picfit/image"
 	"github.com/thoas/picfit/payload"
 )
 
@@ -77,6 +82,14 @@ func (h handlers) display(c *gin.Context) error {
 
 	for k, v := range file.Headers {
 		c.Header(k, v)
+	}
+
+	disposition, err := contentDisposition(c.MustGet("parameters").(map[string]any), file.ContentType())
+	if err != nil {
+		return err
+	}
+	if disposition != "" {
+		c.Header("Content-Disposition", disposition)
 	}
 
 	if _, ok := file.Headers["Cache-Control"]; !ok {
@@ -196,4 +209,51 @@ func pprofHandler(h http.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		h.ServeHTTP(c.Writer, c.Request)
 	}
+}
+
+// contentDisposition returns the Content-Disposition header asked by the filename and attachment parameters.
+// filename has no extension: the extension of the output format is appended.
+func contentDisposition(params map[string]any, contentType string) (string, error) {
+	name, _ := params[constants.FilenameParamName].(string)
+	attachment := false
+	if value, ok := params[constants.AttachmentParamName].(string); ok && value != "" {
+		var err error
+		if attachment, err = strconv.ParseBool(value); err != nil {
+			return "", binding.Errors{binding.NewError([]string{constants.AttachmentParamName}, "invalid parameter",
+				constants.AttachmentParamName+": should be a boolean")}
+		}
+	}
+	if name == "" && !attachment {
+		return "", nil
+	}
+
+	disposition := "inline"
+	if attachment {
+		disposition = "attachment"
+	}
+
+	name = sanitizeFilename(name)
+	if name == "" {
+		name = "image"
+	}
+	if extension, ok := image.Extensions[contentType]; ok {
+		name += "." + extension
+	}
+	// non ASCII names are encoded as filename*=utf-8''...
+	return mime.FormatMediaType(disposition, map[string]string{"filename": name}), nil
+}
+
+// sanitizeFilename keeps the base name, without control characters, quotes or path separators.
+func sanitizeFilename(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || strings.ContainsRune(`"\/:*?<>|`, r) {
+			return -1
+		}
+		return r
+	}, name)
+	name = strings.Trim(strings.TrimSpace(name), ".")
+	if len(name) > 200 {
+		name = strings.ToValidUTF8(name[:200], "")
+	}
+	return name
 }

@@ -3,12 +3,14 @@ package picfit_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	stdimage "image"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -567,4 +569,152 @@ func TestStageMetrics(t *testing.T) {
 		assert.Contains(t, res.Body.String(), fmt.Sprintf(`picfit_stage_seconds_count{stage=%q}`, stage))
 	}
 	assert.Contains(t, res.Body.String(), "picfit_coalesced_requests_total")
+}
+
+func TestSingleSourceRequest(t *testing.T) {
+	var requests atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "image/jpeg")
+		http.ServeFile(w, r, "tests/fixtures"+r.URL.Path)
+	}))
+	defer ts.Close()
+
+	res := serve(t, `{"port": 3001}`, fmt.Sprintf("http://example.com/display?url=%s/schwarzy.jpg&op=resize&w=50", ts.URL), nil)
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	assert.Equal(t, int32(1), requests.Load(), "the source is requested once, its headers come with its content")
+}
+
+func TestBase64SourceURL(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+
+	source := ts.URL + "/schwarzy.jpg?size=large&x=1"
+	encoded := base64.RawURLEncoding.EncodeToString([]byte(ts.URL + "/schwarzy.jpg"))
+	for _, tt := range []struct {
+		name   string
+		query  string
+		status int
+	}{
+		{"unpadded", "url_b64=" + encoded, http.StatusOK},
+		{"padded", "url_b64=" + base64.URLEncoding.EncodeToString([]byte(ts.URL+"/schwarzy.jpg")), http.StatusOK},
+		{"query string in the source", "url_b64=" + base64.RawURLEncoding.EncodeToString([]byte(source)), http.StatusOK},
+		{"invalid", "url_b64=%25%25%25", http.StatusBadRequest},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res := serve(t, `{"port": 3001}`, "http://example.com/display?op=resize&w=50&"+tt.query, nil)
+			assert.Equal(t, tt.status, res.Code, res.Body.String())
+		})
+	}
+
+	t.Run("info", func(t *testing.T) {
+		res := serve(t, `{"port": 3001, "options": {"enable_info": true}}`, "http://example.com/info?url_b64="+encoded, nil)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		assert.Contains(t, res.Body.String(), `"width":500`)
+	})
+
+	t.Run("only presets", func(t *testing.T) {
+		content := `{"port": 3001, "options": {"only_presets": true, "presets": {"thumb": "op=thumbnail&w=60&h=40"}}}`
+		res := serve(t, content, "http://example.com/display?preset=thumb&url_b64="+encoded, nil)
+		assert.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	})
+}
+
+func TestContentDisposition(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+	base := fmt.Sprintf("http://example.com/display?url=%s/schwarzy.jpg&op=resize&w=50&fmt=webp", ts.URL)
+
+	for _, tt := range []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{"none", "", ""},
+		{"filename", "&filename=photo", `inline; filename=photo.webp`},
+		{"attachment", "&attachment=1", `attachment; filename=image.webp`},
+		{"both", "&filename=photo&attachment=true", `attachment; filename=photo.webp`},
+		{"sanitized", "&filename=" + url.QueryEscape(`../a"b/c`), `inline; filename=abc.webp`},
+		{"non ascii", "&filename=" + url.QueryEscape("été"), `inline; filename*=utf-8''%C3%A9t%C3%A9.webp`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res := serve(t, `{"port": 3001}`, base+tt.query, nil)
+			require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+			assert.Equal(t, tt.want, res.Header().Get("Content-Disposition"))
+		})
+	}
+
+	res := serve(t, `{"port": 3001}`, base+"&attachment=maybe", nil)
+	assert.Equal(t, http.StatusBadRequest, res.Code)
+
+	// the file name does not change the image: same cache key
+	key := func(query string) string {
+		res := serve(t, `{"port": 3001}`, strings.Replace(base, "/display?", "/get?", 1)+query, nil)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		var body map[string]string
+		require.NoError(t, json.Unmarshal(res.Body.Bytes(), &body))
+		return body["key"]
+	}
+	assert.Equal(t, key(""), key("&filename=photo&attachment=1"))
+}
+
+func TestMaxBytes(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+	content := `{"port": 3001, "engine": {` + vipsBackends + `}}`
+	base := fmt.Sprintf("http://example.com/display?url=%s/schwarzy.jpg&op=resize&w=400&q=95", ts.URL)
+
+	full := serve(t, content, base, nil)
+	require.Equal(t, http.StatusOK, full.Code)
+	size := full.Body.Len()
+
+	for _, format := range []string{"jpg", "webp"} {
+		t.Run(format, func(t *testing.T) {
+			limit := size / 3
+			res := serve(t, content, fmt.Sprintf("%s&fmt=%s&max_bytes=%d", base, format, limit), nil)
+			require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+			assert.LessOrEqual(t, res.Body.Len(), limit)
+			cfg, _, err := stdimage.DecodeConfig(bytes.NewReader(res.Body.Bytes()))
+			require.NoError(t, err)
+			assert.Equal(t, 400, cfg.Width)
+		})
+	}
+
+	t.Run("unreachable size returns the smallest", func(t *testing.T) {
+		res := serve(t, content, base+"&max_bytes=10", nil)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		assert.Less(t, res.Body.Len(), size/3)
+	})
+
+	t.Run("lossless format", func(t *testing.T) {
+		res := serve(t, content, base+"&fmt=png&max_bytes=10", nil)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		assert.Equal(t, "image/png", res.Header().Get("Content-Type"))
+	})
+
+	for _, value := range []string{"0", "-1", "abc"} {
+		res := serve(t, content, base+"&max_bytes="+value, nil)
+		assert.Equal(t, http.StatusBadRequest, res.Code, value)
+	}
+}
+
+func TestICOSource(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+
+	for _, content := range []string{`{"port": 3001}`, `{"port": 3001, "engine": {` + vipsBackends + `}}`} {
+		res := serve(t, content, fmt.Sprintf("http://example.com/display?url=%s/favicon.ico&op=resize&w=24", ts.URL), nil)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		assert.Equal(t, "image/png", res.Header().Get("Content-Type"))
+		cfg, _, err := stdimage.DecodeConfig(bytes.NewReader(res.Body.Bytes()))
+		require.NoError(t, err)
+		assert.Equal(t, 24, cfg.Width, "resized from the largest image of the icon, 48x48")
+	}
+
+	res := serve(t, `{"port": 3001, "options": {"enable_info": true}}`, fmt.Sprintf("http://example.com/info?url=%s/favicon.ico", ts.URL), nil)
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	var info picfit.SourceInfo
+	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &info))
+	assert.Equal(t, 48, info.Width)
+	assert.Equal(t, "ico", info.Format)
 }

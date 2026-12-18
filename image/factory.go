@@ -22,12 +22,8 @@ func FromURL(ctx context.Context, u *url.URL, client *http.Client) (*ImageFile, 
 	}
 	storage := storagepkg.NewHTTPStorage(nil, client)
 
-	content, err := storage.OpenFromURL(ctx, u)
-	if err != nil {
-		return nil, errors.WithStack(err)
-	}
-
-	headers, err := storage.HeadersFromURL(u)
+	// one request: the headers come with the content
+	content, headers, err := storage.OpenWithHeadersFromURL(ctx, u)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

@@ -17,7 +17,8 @@ import (
 // presetReservedParams cannot be set by a preset: they name the source or protect the request.
 var presetReservedParams = []string{
 	"path",
-	"url",
+	constants.URLParamName,
+	constants.URLBase64ParamName,
 	constants.ForceParamName,
 	constants.PresetParamName,
 	constants.SigParamName,
@@ -79,10 +80,19 @@ func (p Presets) Apply(params map[string]any, names string) error {
 // presetOnlyParams are the parameters a request can have with only_presets.
 var presetOnlyParams = []string{
 	"path",
-	"url",
+	constants.URLParamName,
+	constants.URLBase64ParamName,
 	constants.ForceParamName,
 	constants.PresetParamName,
 	constants.SigParamName,
+	constants.FilenameParamName,
+	constants.AttachmentParamName,
+}
+
+// responseParams change the response headers, not the image: they are not part of the cache key.
+var responseParams = []string{
+	constants.FilenameParamName,
+	constants.AttachmentParamName,
 }
 
 // ExpanderOptions configure ParametersExpander.
@@ -158,6 +168,9 @@ func setKey(c *gin.Context, params map[string]any) {
 	sorted := util.SortMapString(params)
 	delete(sorted, constants.SigParamName)
 	delete(sorted, constants.ForceParamName)
+	for _, name := range responseParams {
+		delete(sorted, name)
+	}
 	if _, ok := sorted[constants.FormatParamName]; !ok {
 		if format, ok := c.Get(constants.AutoFormatCtx); ok {
 			sorted[constants.AutoFormatCtx] = format

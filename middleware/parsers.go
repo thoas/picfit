@@ -43,7 +43,7 @@ func ParametersParser() gin.HandlerFunc {
 				c.Set("parameters", parameters)
 			}
 		} else {
-			if c.Query("url") == "" && c.Query("path") == "" {
+			if c.Query(constants.URLParamName) == "" && c.Query(constants.URLBase64ParamName) == "" && c.Query("path") == "" {
 				c.String(http.StatusBadRequest, "Request should contains parameters or query string")
 				c.Abort()
 				return
@@ -123,7 +123,13 @@ func URLParser(mimetypeDetectorType string, processor *picfit.Processor) gin.Han
 			}
 		}
 
-		if value := c.Query("url"); value != "" {
+		value, err := picfit.SourceURL(c)
+		if err != nil {
+			c.String(http.StatusBadRequest, err.Error())
+			c.Abort()
+			return
+		}
+		if value != "" {
 			url, err := url.Parse(value)
 			if err != nil {
 				c.String(http.StatusBadRequest, fmt.Sprintf("URL %s is not valid", value))

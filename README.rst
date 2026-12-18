@@ -407,13 +407,15 @@ Parameters to call the picfit service are:
 
 .. code-block:: html
 
-    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}&focal={focal}&gravity={gravity}&extend={extend}&bg={bg}&dpr={dpr}&preset={preset}"
+    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}&focal={focal}&gravity={gravity}&extend={extend}&bg={bg}&dpr={dpr}&preset={preset}&max_bytes={max_bytes}&filename={filename}&attachment={attachment}"
 
 - **path** - The filepath to load the image using your source storage
 - **operation** - The operation to perform, see Operations_
 - **sig** - The signature key which is the representation of your query string and your secret key, see Security_
 - **method** - The method to perform, see Methods_
 - **url** - The url of the image to generate (not required if ``path`` provided)
+- **url_b64** - The url of the image encoded in URL-safe base64, with or without padding, instead of ``url``:
+  the url does not need to be escaped in the query string, and proxies cannot alter it
 - **width** - The desired width of the image, if ``0`` is provided the service will calculate the ratio with ``height``
 - **height** - The desired height of the image, if ``0`` is provided the service will calculate the ratio with ``width``
 - **upscale** - If your image is smaller than your desired dimensions, the service will upscale it by default to fit your dimensions, you can disable this behavior by providing ``0``
@@ -428,6 +430,13 @@ Parameters to call the picfit service are:
 - **bg** - The color of the area added by ``extend``, ``RRGGBB`` or ``RRGGBBAA``
 - **dpr** - The device pixel ratio, between ``0`` and ``5``, which multiplies ``w`` and ``h``: ``w=100&dpr=2`` generates a 200 pixels wide image for high density screens, see also `Client Hints`_
 - **preset** - Named sets of parameters, separated by commas, see Presets_
+- **max_bytes** - The maximum size of the result in bytes: the quality is lowered until the result fits,
+  down to ``10``, for the JPEG, WebP, AVIF and JPEG XL outputs. When even the lowest quality is too large,
+  the smallest result is returned
+- **filename** - The file name of the ``Content-Disposition`` header of ``display``, without extension:
+  the extension of the output format is appended
+- **attachment** - ``1`` asks the browser to download the image (``Content-Disposition: attachment``)
+  instead of displaying it. ``filename`` and ``attachment`` are not part of the cache key
 
 To use this service, include the service url as replacement
 for your images, for example:
@@ -479,6 +488,7 @@ the result uses the ``fmt`` parameter or ``default_format`` (``png`` by default)
 - ``image/heic`` and ``image/heif``, photos of recent phones, they require the
   ``libheif-plugin-libde265`` package
 - ``image/tiff``
+- ``image/vnd.microsoft.icon`` (ICO), converted from its largest image, PNG or bitmap, with every backend
 - ``image/svg+xml``, rendered by librsvg which does not load external resources,
   once enabled in ``untrusted_formats``, see Backends_
 

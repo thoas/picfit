@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nao1215/imaging"
 	colorful "github.com/lucasb-eyer/go-colorful"
+	"github.com/nao1215/imaging"
 
 	"github.com/thoas/picfit/constants"
 	imagefile "github.com/thoas/picfit/image"
