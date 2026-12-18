@@ -22,6 +22,9 @@ type ImageFile struct {
 	HTTPStream    io.Reader
 
 	Storage *storage.Storage
+
+	// Status is the HTTP status code of the response, 0 for 200.
+	Status int
 }
 
 func (i *ImageFile) URL() string {

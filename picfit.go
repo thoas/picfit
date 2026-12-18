@@ -4,6 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/thoas/picfit/constants"
@@ -12,6 +16,7 @@ import (
 	"github.com/thoas/picfit/engine"
 	"github.com/thoas/picfit/engine/backend"
 	httppkg "github.com/thoas/picfit/http"
+	"github.com/thoas/picfit/image"
 	"github.com/thoas/picfit/logger"
 	"github.com/thoas/picfit/storage"
 	"github.com/thoas/picfit/store"
@@ -86,5 +91,23 @@ func NewProcessor(ctx context.Context, cfg *config.Config) (*Processor, error) {
 	}
 	processor.maxSourceFileSize = cfg.Options.MaxSourceFileSize
 	processor.maxAnimationFrames = cfg.Options.MaxAnimationFrames
+	if fallback := cfg.Options.FallbackImage; fallback != nil && fallback.Path != "" {
+		if _, ok := image.Extensions[mime.TypeByExtension(filepath.Ext(fallback.Path))]; !ok {
+			return nil, fmt.Errorf("options.fallback_image: unsupported image format %q", filepath.Ext(fallback.Path))
+		}
+		data, err := os.ReadFile(fallback.Path)
+		if err != nil {
+			return nil, fmt.Errorf("options.fallback_image: %w", err)
+		}
+		processor.fallbackImage = data
+		processor.fallbackName = filepath.Base(fallback.Path)
+		processor.fallbackStatus = fallback.StatusCode
+		if processor.fallbackStatus == 0 {
+			processor.fallbackStatus = http.StatusOK
+		}
+		if processor.fallbackStatus < 200 || processor.fallbackStatus > 599 {
+			return nil, fmt.Errorf("options.fallback_image.status_code: invalid status code %d", fallback.StatusCode)
+		}
+	}
 	return processor, nil
 }

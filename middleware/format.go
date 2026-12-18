@@ -21,7 +21,7 @@ func FormatNegotiator(autoFormats []string, forcedFormat string) gin.HandlerFunc
 		}
 
 		// caches must store a version per Accept header
-		c.Header("Vary", "Accept")
+		c.Writer.Header().Add("Vary", "Accept")
 
 		if format := NegotiateFormat(c.GetHeader("Accept"), autoFormats); format != "" {
 			c.Set(constants.AutoFormatCtx, format)

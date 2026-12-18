@@ -5,8 +5,9 @@ type Option func(*Options)
 
 // Options are server options.
 type Options struct {
-	Load  bool
-	Async bool
+	Load     bool
+	Async    bool
+	Fallback bool
 }
 
 // NewOptions initializes server options.
@@ -29,5 +30,12 @@ func WithLoad(load bool) Option {
 func WithAsync(async bool) Option {
 	return func(o *Options) {
 		o.Async = async
+	}
+}
+
+// WithFallback displays the fallback image when the source cannot be retrieved.
+func WithFallback(fallback bool) Option {
+	return func(o *Options) {
+		o.Fallback = fallback
 	}
 }

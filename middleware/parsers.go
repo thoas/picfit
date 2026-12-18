@@ -13,7 +13,6 @@ import (
 	"github.com/thoas/picfit"
 	"github.com/thoas/picfit/constants"
 	"github.com/thoas/picfit/engine"
-	"github.com/thoas/picfit/hash"
 	httppkg "github.com/thoas/picfit/http"
 	"github.com/thoas/picfit/image"
 	"github.com/thoas/picfit/util"
@@ -64,19 +63,9 @@ func KeyParser() gin.HandlerFunc {
 			queryString = params.(map[string]any)
 		}
 
-		sorted := setParamsFromURLValues(queryString, c.Request.URL.Query())
-		delete(sorted, constants.SigParamName)
-		delete(sorted, constants.ForceParamName)
-		if format, ok := c.Get(constants.AutoFormatCtx); ok {
-			sorted[constants.AutoFormatCtx] = format
-		}
-
-		if len(sorted) != 0 {
-			serialized := hash.Serialize(sorted)
-
-			key := hash.Tokey(serialized)
-
-			c.Set("key", key)
+		setParamsFromURLValues(queryString, c.Request.URL.Query())
+		if len(queryString) != 0 {
+			setKey(c, queryString)
 			c.Set("parameters", queryString)
 		}
 
@@ -147,6 +136,12 @@ func URLParser(mimetypeDetectorType string, processor *picfit.Processor) gin.Han
 			if errors.Is(err, httppkg.ErrURLNotAllowed) {
 				c.String(http.StatusBadRequest, "URL is not allowed")
 				c.Abort()
+				return
+			}
+			if err != nil && processor.HasFallbackImage() {
+				// the source cannot be retrieved, the fallback image is displayed
+				c.Set("url", url)
+				c.Next()
 				return
 			}
 

@@ -384,7 +384,7 @@ Parameters to call the picfit service are:
 
 .. code-block:: html
 
-    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}&focal={focal}&gravity={gravity}&extend={extend}&bg={bg}&dpr={dpr}"
+    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}&focal={focal}&gravity={gravity}&extend={extend}&bg={bg}&dpr={dpr}&preset={preset}"
 
 - **path** - The filepath to load the image using your source storage
 - **operation** - The operation to perform, see Operations_
@@ -403,7 +403,8 @@ Parameters to call the picfit service are:
 - **gravity** - The part of the image kept by ``thumbnail``, or where ``fit`` places it with ``extend``, see Thumbnail_
 - **extend** - Pads the result of ``fit`` to the exact requested dimensions, see Fit_
 - **bg** - The color of the area added by ``extend``, ``RRGGBB`` or ``RRGGBBAA``
-- **dpr** - The device pixel ratio, between ``0`` and ``5``, which multiplies ``w`` and ``h``: ``w=100&dpr=2`` generates a 200 pixels wide image for high density screens
+- **dpr** - The device pixel ratio, between ``0`` and ``5``, which multiplies ``w`` and ``h``: ``w=100&dpr=2`` generates a 200 pixels wide image for high density screens, see also `Client Hints`_
+- **preset** - Named sets of parameters, separated by commas, see Presets_
 
 To use this service, include the service url as replacement
 for your images, for example:
@@ -482,6 +483,87 @@ The first format of the list explicitly accepted by the client is used (``image/
 does not count), the source format otherwise. The format is part of the cache key and
 responses carry a ``Vary: Accept`` header, so that a CDN stores a version per format.
 Animated GIF sources keep their format. ``auto_formats`` is ignored when ``engine.format`` is set.
+
+Presets
+-------
+
+A preset is a named set of parameters, written as a query string:
+
+``config.json``
+
+.. code-block:: json
+
+    {
+      "options": {
+        "presets": {
+          "thumb": "op=thumbnail&w=200&h=200&gravity=smart",
+          "webp": "fmt=webp&q=80"
+        }
+      }
+    }
+
+``/display?url=...&preset=thumb`` is the same as ``/display?url=...&op=thumbnail&w=200&h=200&gravity=smart``.
+
+- Several presets are separated by commas: ``preset=thumb,webp``. A preset overrides
+  the presets before it.
+- The parameters of the request override the presets: ``preset=thumb&w=100``.
+- Preset names are case insensitive. A preset cannot set ``url``, ``path``, ``sig``,
+  ``force`` or ``preset``. An unknown preset returns a ``400 Bad Request``.
+- The signature of a signed request covers the ``preset`` parameter, not its content.
+  The cache key covers the content: changing a preset generates new images.
+
+Client Hints
+------------
+
+With ``enable_client_hints``, picfit reads the `Client Hints
+<https://developer.mozilla.org/en-US/docs/Web/HTTP/Client_hints>`__ the browsers send:
+
+- ``Sec-CH-DPR`` (or ``DPR``) is used as ``dpr`` when the request has none.
+- ``Sec-CH-Width`` (or ``Width``), the width in physical pixels the image is displayed at,
+  is used as ``w`` when the request has no ``w`` and no ``h``. The device pixel ratio
+  is not applied again.
+
+``config.json``
+
+.. code-block:: json
+
+    {
+      "options": {
+        "enable_client_hints": true
+      }
+    }
+
+Responses carry ``Accept-CH`` and ``Vary`` headers for these hints, so that a CDN stores a
+version per value. Browsers send the hints to another origin only when the page delegates them,
+for example with ``<meta http-equiv="Delegate-CH" content="sec-ch-dpr https://picfit.example.com; sec-ch-width https://picfit.example.com">``,
+and ``Sec-CH-Width`` only for images with a ``sizes`` attribute. The DPR is rounded to two
+decimals and capped to ``5``.
+
+Fallback image
+--------------
+
+``display`` can return a fallback image when the source cannot be retrieved: a missing file,
+an unreachable url or an error status. The fallback image goes through the requested operations
+and format, it is not stored and is served with ``Cache-Control: no-cache``.
+
+``config.json``
+
+.. code-block:: json
+
+    {
+      "options": {
+        "fallback_image": {
+          "path": "/etc/picfit/placeholder.png",
+          "status_code": 404
+        }
+      }
+    }
+
+- ``path`` is a file on the local filesystem, read at startup.
+- ``status_code`` is the status of the response, ``200`` by default.
+
+A url refused by `Source URL restrictions`_ keeps its error, and ``get`` and ``redirect``
+are not concerned since they return the location of a stored image.
 
 Operations
 ==========

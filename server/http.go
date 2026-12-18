@@ -45,6 +45,11 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 func (s *HTTPServer) Init() error {
+	presets, err := middleware.ParsePresets(s.config.Options.Presets)
+	if err != nil {
+		return fmt.Errorf("options.presets: %w", err)
+	}
+
 	var (
 		router    = gin.New()
 		handlers  = &handlers{s.processor}
@@ -148,6 +153,7 @@ func (s *HTTPServer) Init() error {
 			middleware.FormatNegotiator(s.config.Engine.AutoFormats, s.config.Engine.Format),
 			middleware.KeyParser(),
 			middleware.Security(s.config.SecretKey),
+			middleware.ParametersExpander(presets, s.config.Options.EnableClientHints),
 			middleware.URLParser(s.config.Options.MimetypeDetector, s.processor),
 			middleware.OperationParser(),
 			middleware.RestrictSizes(s.config.Options.AllowedSizes),
@@ -173,6 +179,7 @@ func (s *HTTPServer) Init() error {
 			restrictIPAddresses,
 			middleware.ParametersParser(),
 			middleware.KeyParser(),
+			middleware.ParametersExpander(presets, false),
 			failure.Handle(handlers.delete))
 	}
 

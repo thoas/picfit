@@ -54,6 +54,20 @@ type Options struct {
 	MaxAnimationFrames int `mapstructure:"max_animation_frames"`
 	// SourceTimeout is the timeout in seconds to download a source from its url, 10 by default.
 	SourceTimeout int `mapstructure:"source_timeout"`
+	// Presets are named sets of parameters in query string form, applied with the preset parameter.
+	Presets map[string]string `mapstructure:"presets"`
+	// EnableClientHints reads the DPR and Width client hints when the request has no dpr or size.
+	EnableClientHints bool `mapstructure:"enable_client_hints"`
+	// FallbackImage is displayed instead of a source that cannot be retrieved.
+	FallbackImage *FallbackImage `mapstructure:"fallback_image"`
+}
+
+// FallbackImage is an image displayed when the source cannot be retrieved
+type FallbackImage struct {
+	// Path of the image on the local filesystem.
+	Path string
+	// StatusCode of the response, 200 by default.
+	StatusCode int `mapstructure:"status_code"`
 }
 
 // Sentry is a struct to configure sentry using a dsn

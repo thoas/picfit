@@ -10,4 +10,9 @@ const (
 	AutoFormatCtx = "auto_fmt"
 	// FocalParamName is the point a thumbnail keeps in view: "x,y", from 0 to 1.
 	FocalParamName = "focal"
+	// PresetParamName names the presets applied to the request, separated by commas.
+	PresetParamName = "preset"
+	DPRParamName    = "dpr"
+	WidthParamName  = "w"
+	HeightParamName = "h"
 )

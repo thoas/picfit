@@ -65,7 +65,8 @@ func (h handlers) healthcheck(startedAt time.Time) func(c *gin.Context) {
 func (h handlers) display(c *gin.Context) error {
 	file, err := h.processor.ProcessContext(c,
 		picfit.WithAsync(true),
-		picfit.WithLoad(true))
+		picfit.WithLoad(true),
+		picfit.WithFallback(true))
 	if err != nil {
 		return err
 	}
@@ -74,11 +75,17 @@ func (h handlers) display(c *gin.Context) error {
 		c.Header(k, v)
 	}
 
-	c.Header("Cache-Control", "must-revalidate")
+	if _, ok := file.Headers["Cache-Control"]; !ok {
+		c.Header("Cache-Control", "must-revalidate")
+	}
 	defer func() {
 		file.Close()
 	}()
-	c.DataFromReader(http.StatusOK, -1, file.ContentType(), file.HTTPStream, nil)
+	status := http.StatusOK
+	if file.Status != 0 {
+		status = file.Status
+	}
+	c.DataFromReader(status, -1, file.ContentType(), file.HTTPStream, nil)
 
 	return nil
 }
