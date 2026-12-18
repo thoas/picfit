@@ -53,7 +53,8 @@ We will provide Debian package when we will be completely stable ;)
 Configuration
 =============
 
-Configuration should be stored in a readable file and in JSON format.
+Configuration should be stored in a readable file and in JSON format, or given by environment
+variables (see `below <#environment-variables>`_).
 
 The location of the configuration is specified by --config or the PICFIT_CONFIG_PATH environment variable.
 
@@ -88,6 +89,26 @@ The location of the configuration is specified by --config or the PICFIT_CONFIG_
 - **gcs** - generated images stored in Google Cloud Storage
 - **http+s3** - generated images stored in Amazon S3 and loaded using HTTP protocol
 - **http+dos3** - generated images stored in DigitalOcean S3 and loaded using HTTP protocol
+
+Environment variables
+---------------------
+
+Every setting can also be given by an environment variable, which wins over the configuration
+file: ``PICFIT_`` then its key in upper case, its dots and dashes as underscores. A list is
+given comma-separated. Lists of objects (``allowed_sizes``…) and maps (``sentry.tags``) can
+only be set in the file. Without a configuration file, the settings come from the environment
+variables alone.
+
+.. code-block:: sh
+
+    PICFIT_SECRET_KEY=s3cr3t
+    PICFIT_PORT=3001
+    PICFIT_KVSTORE_TYPE=cache
+    PICFIT_STORAGE_SRC_TYPE=s3
+    PICFIT_STORAGE_SRC_BUCKET_NAME=images
+    PICFIT_STORAGE_DST_LOCATION=thumbnails
+    PICFIT_ALLOWED_ORIGINS=https://a.example.com,https://b.example.com
+    PICFIT_KVSTORE_REDIS_CLUSTER_ADDRS=10.0.0.1:6379,10.0.0.2:6379
 
 Basic
 -----

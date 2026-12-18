@@ -78,14 +78,13 @@ func main() {
 	app.Action = func(c *cli.Context) {
 		config := c.String("config")
 
+		// Without a config file, the settings come from the environment
+		// variables alone (PICFIT_*).
 		if config != "" {
 			if _, err := os.Stat(config); err != nil {
 				fmt.Fprintf(os.Stderr, "Can't find config file `%s`\n", config)
 				os.Exit(1)
 			}
-		} else {
-			fmt.Fprintf(os.Stderr, "Can't find config file\n")
-			os.Exit(1)
 		}
 
 		if err := server.Run(context.Background(), config); err != nil {
