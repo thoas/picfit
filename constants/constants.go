@@ -4,12 +4,10 @@ import (
 	"time"
 )
 
-const (
-	// Version is the current version of picfit
-	Version = "0.16.1"
-)
-
 var (
+	// Version is the compiled version, from the nearest git tag
+	Version = "dev"
+
 	// Branch is the compiled branch
 	Branch string
 
