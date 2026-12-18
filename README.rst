@@ -1,7 +1,13 @@
 picfit
 ======
 
-.. image:: https://d262ilb51hltx0.cloudfront.net/max/800/1*oR04S6Ie7s1JctwjsDsN0w.png
+.. image:: docs/logo/picfit-horizontal-light.svg#gh-light-mode-only
+    :alt: picfit
+    :width: 360
+
+.. image:: docs/logo/picfit-horizontal-dark.svg#gh-dark-mode-only
+    :alt: picfit
+    :width: 360
 
 picfit is a reusable Go server to manipulate images (resize, thumbnail, etc.).
 
