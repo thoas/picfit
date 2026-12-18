@@ -100,7 +100,7 @@ func TestResizingParameters(t *testing.T) {
 		{"dpr", "&op=resize&w=50&dpr=2", http.StatusOK, 100, 0},
 		{"thumbnail with gravity", "&op=thumbnail&w=50&h=50&gravity=north", http.StatusOK, 50, 50},
 		{"smart thumbnail", "&op=thumbnail&w=50&h=50&gravity=smart", http.StatusOK, 50, 50},
-		{"focus point", "&op=thumbnail&w=50&h=50&fp=0.2,0.8", http.StatusOK, 50, 50},
+		{"focal point", "&op=thumbnail&w=50&h=50&focal=0.2,0.8", http.StatusOK, 50, 50},
 		{"fit with extend", "&op=fit&w=100&h=100&extend=1&bg=ff0000", http.StatusOK, 100, 100},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -117,7 +117,7 @@ func TestResizingParameters(t *testing.T) {
 
 	for _, query := range []string{
 		"&op=thumbnail&w=50&h=50&gravity=up",
-		"&op=thumbnail&w=50&h=50&fp=2,0",
+		"&op=thumbnail&w=50&h=50&focal=2,0",
 		"&op=fit&w=50&h=50&extend=1&bg=red",
 		"&op=resize&w=50&dpr=10",
 	} {

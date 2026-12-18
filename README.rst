@@ -384,7 +384,7 @@ Parameters to call the picfit service are:
 
 .. code-block:: html
 
-    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}"
+    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}&focal={focal}&gravity={gravity}&extend={extend}&bg={bg}&dpr={dpr}"
 
 - **path** - The filepath to load the image using your source storage
 - **operation** - The operation to perform, see Operations_
@@ -399,8 +399,8 @@ Parameters to call the picfit service are:
 - **degree** - The degree (``90``, ``180``, ``270``) to rotate the image
 - **position** - The position to flip the image
 - **filter** - The filter for the effect operation (``blur``)
+- **focal** - The point a thumbnail keeps in view when it crops, see Thumbnail_
 - **gravity** - The part of the image kept by ``thumbnail``, or where ``fit`` places it with ``extend``, see Thumbnail_
-- **fp** - A focus point ``x,y`` kept by ``thumbnail``, both between ``0`` and ``1``, see Thumbnail_
 - **extend** - Pads the result of ``fit`` to the exact requested dimensions, see Fit_
 - **bg** - The color of the area added by ``extend``, ``RRGGBB`` or ``RRGGBBAA``
 - **dpr** - The device pixel ratio, between ``0`` and ``5``, which multiplies ``w`` and ``h``: ``w=100&dpr=2`` generates a 200 pixels wide image for high density screens
@@ -513,13 +513,15 @@ crops it to the specified width and height and returns the transformed image.
 
 -  **w** - The desired width of the image
 -  **h** - The desired height of the image
--  **gravity** - The part of the image kept by the crop, ``center`` by default:
+-  **focal** - The point of the image to keep in view, ``x,y`` from ``0``
+   (left, top) to ``1`` (right, bottom); its center by default
+-  **gravity** - The part of the image kept by the crop when there is no ``focal``, ``center`` by default:
    ``north``, ``south``, ``east``, ``west``, ``northeast``, ``northwest``, ``southeast``, ``southwest``,
    ``smart`` (the most interesting area, as detected by libvips) or ``entropy`` (the area with the most details)
--  **fp** - A focus point ``x,y`` kept by the crop, both fractions of the width and height between ``0`` and ``1``:
-   ``fp=0.3,0.2`` keeps the area around the point at 30% of the width and 20% of the height. It takes precedence over ``gravity``.
 
-``smart`` and ``entropy`` require the ``vips`` backend.
+The part kept is the largest one of the shape asked, as centered on the
+focal point as the image allows: ``focal=0.3,0.6`` keeps a face on the left
+of a landscape in a square thumbnail. ``smart`` and ``entropy`` require the ``vips`` backend.
 
 You have to pass the ``thumbnail`` value to the ``op`` parameter
 to use this operation.

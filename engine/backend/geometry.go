@@ -10,13 +10,7 @@ import (
 	imagefile "github.com/thoas/picfit/image"
 )
 
-// Focus is a point of the image, as fractions of its width and height.
-type Focus struct {
-	X float64
-	Y float64
-}
-
-var gravityFocus = map[string]Focus{
+var gravityFocal = map[string]Focal{
 	constants.GravityCenter:    {0.5, 0.5},
 	constants.GravityNorth:     {0.5, 0},
 	constants.GravitySouth:     {0.5, 1},
@@ -28,30 +22,27 @@ var gravityFocus = map[string]Focus{
 	constants.GravitySouthWest: {0, 1},
 }
 
-// focus returns the point a crop is centred on, manual is false when
-// the default centre crop (or a detection by libvips) applies.
-func (o Options) focus() (f Focus, manual bool) {
-	if o.Focus != nil {
-		return *o.Focus, true
+// focus returns the point a crop is centred on: the focal point, else the gravity.
+// manual is false when the default centre crop (or a detection by libvips) applies.
+func (o Options) focus() (f Focal, manual bool) {
+	if o.Focal != nil {
+		return *o.Focal, true
 	}
-	if o.Gravity == "" || o.Gravity == constants.GravityCenter {
-		return gravityFocus[constants.GravityCenter], false
-	}
-	if f, ok := gravityFocus[o.Gravity]; ok {
+	if f, ok := gravityFocal[o.Gravity]; ok && o.Gravity != constants.GravityCenter {
 		return f, true
 	}
-	return gravityFocus[constants.GravityCenter], false
+	return Center, false
 }
 
 // placement returns where an image is placed in a larger canvas, centred by default.
-func (o Options) placement() Focus {
+func (o Options) placement() Focal {
 	f, _ := o.focus()
 	return f
 }
 
 // detected reports whether the crop area must be detected by libvips.
 func (o Options) detected() bool {
-	return o.Focus == nil && (o.Gravity == constants.GravitySmart || o.Gravity == constants.GravityEntropy)
+	return o.Focal == nil && (o.Gravity == constants.GravitySmart || o.Gravity == constants.GravityEntropy)
 }
 
 // ParseColor parses a RRGGBB or RRGGBBAA hex color, with or without a leading #.

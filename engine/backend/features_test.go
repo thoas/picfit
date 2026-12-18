@@ -138,9 +138,9 @@ func TestGravity(t *testing.T) {
 		{"west", Options{Gravity: constants.GravityWest}, true},
 		{"northwest", Options{Gravity: constants.GravityNorthWest}, true},
 		{"east", Options{Gravity: constants.GravityEast}, false},
-		{"focus left", Options{Focus: &Focus{X: 0, Y: 0.5}}, true},
-		{"focus right", Options{Focus: &Focus{X: 1, Y: 0.5}}, false},
-		{"focus takes precedence over gravity", Options{Gravity: constants.GravityWest, Focus: &Focus{X: 1, Y: 0}}, false},
+		{"focal left", Options{Focal: &Focal{X: 0, Y: 0.5}}, true},
+		{"focal right", Options{Focal: &Focal{X: 1, Y: 0.5}}, false},
+		{"focal takes precedence over gravity", Options{Gravity: constants.GravityWest, Focal: &Focal{X: 1, Y: 0}}, false},
 	}
 	for name, b := range backends {
 		for _, tt := range tests {

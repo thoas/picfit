@@ -21,8 +21,9 @@ type Options struct {
 	// Extend pads the result of fit to exactly Width x Height.
 	Extend bool
 	Filter string
-	// Focus is the point kept by thumbnail crops, it takes precedence over Gravity.
-	Focus    *Focus
+	// Focal is the point a thumbnail keeps in view when it crops, nil: its center.
+	// It takes precedence over Gravity.
+	Focal    *Focal
 	Format   image.Format
 	Gravity  string
 	Height   int
@@ -40,8 +41,8 @@ func (o Options) String() string {
 	if o.Gravity != "" {
 		s += " gravity:" + o.Gravity
 	}
-	if o.Focus != nil {
-		s += fmt.Sprintf(" focus:%g,%g", o.Focus.X, o.Focus.Y)
+	if o.Focal != nil {
+		s += " focal:" + o.Focal.String()
 	}
 	if o.Extend {
 		s += " extend:true"

@@ -242,6 +242,14 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 		}
 	}
 
+	var focal *backend.Focal
+	if f, ok := qs[constants.FocalParamName].(string); ok {
+		focal, err = backend.ParseFocal(f)
+		if err != nil {
+			return nil, invalidParameter(constants.FocalParamName, err.Error())
+		}
+	}
+
 	filter, ok := qs["filter"].(string)
 	if ok && !slices.Contains(constants.Filters, filter) {
 		return nil, fmt.Errorf("parameter \"filter\" has wrong value. Available values are: %v", constants.Filters)
@@ -250,14 +258,6 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 	gravity, ok := qs["gravity"].(string)
 	if ok && !slices.Contains(constants.Gravities, gravity) {
 		return nil, invalidParameter("gravity", fmt.Sprintf("available values are: %v", constants.Gravities))
-	}
-
-	var focus *backend.Focus
-	if fp, ok := qs["fp"].(string); ok {
-		focus, err = parseFocus(fp)
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	var extend bool
@@ -290,7 +290,7 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 		Degree:     degree,
 		Extend:     extend,
 		Filter:     filter,
-		Focus:      focus,
+		Focal:      focal,
 		Gravity:    gravity,
 		Height:     height,
 		Position:   position,
@@ -299,23 +299,6 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 		Upscale:    upscale,
 		Width:      width,
 	}, nil
-}
-
-// parseFocus parses a "x,y" focus point, both fractions between 0 and 1.
-func parseFocus(value string) (*backend.Focus, error) {
-	parts := strings.Split(value, ",")
-	if len(parts) != 2 {
-		return nil, invalidParameter("fp", "should be x,y with values between 0 and 1")
-	}
-	var coords [2]float64
-	for i := range parts {
-		v, err := strconv.ParseFloat(strings.TrimSpace(parts[i]), 64)
-		if err != nil || math.IsNaN(v) || v < 0 || v > 1 {
-			return nil, invalidParameter("fp", "should be x,y with values between 0 and 1")
-		}
-		coords[i] = v
-	}
-	return &backend.Focus{X: coords[0], Y: coords[1]}, nil
 }
 
 // parseDPR parses the device pixel ratio which multiplies the requested dimensions.

@@ -21,3 +21,19 @@ func TestEngineOperationFromQuery(t *testing.T) {
 	assert.Equal(t, operation.Options.Quality, 99)
 	assert.True(t, operation.Options.Upscale)
 }
+
+func TestEngineOperationFocal(t *testing.T) {
+	processor := tests.NewDummyProcessor(context.Background())
+
+	operation, err := processor.NewEngineOperationFromQuery(context.Background(), "op:thumbnail w:100 h:100 focal:0.3,0.6")
+	assert.Nil(t, err)
+	assert.Equal(t, 0.3, operation.Options.Focal.X)
+	assert.Equal(t, 0.6, operation.Options.Focal.Y)
+
+	operation, err = processor.NewEngineOperationFromQuery(context.Background(), "op:thumbnail w:100 h:100")
+	assert.Nil(t, err)
+	assert.Nil(t, operation.Options.Focal)
+
+	_, err = processor.NewEngineOperationFromQuery(context.Background(), "op:thumbnail w:100 h:100 focal:2,0.5")
+	assert.NotNil(t, err)
+}

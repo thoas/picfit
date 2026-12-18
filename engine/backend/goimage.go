@@ -60,11 +60,30 @@ func (e *GoImage) Thumbnail(ctx context.Context, dst io.Writer, img *imagefile.I
 		return MethodNotImplementedError
 	}
 
-	if focus, manual := options.focus(); manual {
-		return e.resize(dst, img, options, fillFocus(focus))
+	if focal, manual := options.focus(); manual {
+		return e.resize(dst, img, options, thumbnail(&focal))
 	}
 
 	return e.resize(dst, img, options, imaging.Thumbnail)
+}
+
+// thumbnail crops an image around focal (its center when nil) to the shape
+// asked, then scales it to its size.
+func thumbnail(focal *Focal) transformation {
+	if focal == nil {
+		return imaging.Thumbnail
+	}
+
+	return func(img image.Image, width int, height int, filter imaging.ResampleFilter) *image.NRGBA {
+		if width <= 0 || height <= 0 {
+			return imaging.Thumbnail(img, width, height, filter)
+		}
+
+		bounds := img.Bounds()
+		box := cropBox(bounds.Dx(), bounds.Dy(), width, height, *focal).Add(bounds.Min)
+
+		return imaging.Resize(imaging.Crop(img, box), width, height, filter)
+	}
 }
 
 func (e *GoImage) Rotate(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
@@ -140,28 +159,13 @@ func (e *GoImage) fitExtend(dst io.Writer, img *imagefile.ImageFile, options *Op
 }
 
 // pad places the image in a width x height canvas filled with bg.
-func pad(img image.Image, width, height int, bg color.NRGBA, placement Focus) image.Image {
+func pad(img image.Image, width, height int, bg color.NRGBA, placement Focal) image.Image {
 	w, h := imageSize(img)
 	if w == width && h == height {
 		return img
 	}
 	canvas := imaging.New(width, height, bg)
 	return imaging.Paste(canvas, img, image.Pt(padOffset(w, width, placement.X), padOffset(h, height, placement.Y)))
-}
-
-// fillFocus returns a transformation covering width x height then cropping around the focus.
-func fillFocus(focus Focus) transformation {
-	return func(img image.Image, width int, height int, filter imaging.ResampleFilter) *image.NRGBA {
-		srcWidth, srcHeight := imageSize(img)
-		if width == 0 || height == 0 {
-			return imaging.Resize(img, width, height, filter)
-		}
-		coverWidth, coverHeight := coverSize(srcWidth, srcHeight, width, height)
-		resized := imaging.Resize(img, coverWidth, coverHeight, filter)
-		left := cropOffset(coverWidth, width, focus.X)
-		top := cropOffset(coverHeight, height, focus.Y)
-		return imaging.Crop(resized, image.Rect(left, top, left+width, top+height))
-	}
 }
 
 func (e *GoImage) Effect(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
