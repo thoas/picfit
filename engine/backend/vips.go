@@ -165,6 +165,23 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 		return b.save(dst, image, options)
 	}
 
+	// A focal point: the part of that shape around it, then scaled.
+	if crop != vips.InterestingNone && options.Focal != nil {
+		box := cropBox(srcWidth, srcHeight, width, height, *options.Focal)
+		if err := image.ExtractArea(box.Min.X, box.Min.Y, box.Dx(), box.Dy()); err != nil {
+			return errors.WithStack(err)
+		}
+		if err := image.ThumbnailImage(width, &vips.ThumbnailImageOptions{
+			Height:   height,
+			Size:     vips.SizeForce,
+			NoRotate: true,
+		}); err != nil {
+			return errors.WithStack(err)
+		}
+
+		return b.save(dst, image, options)
+	}
+
 	// SizeForce gives the exact computed dimensions but stretches instead of cropping.
 	thumbnailSize := vips.SizeForce
 	if crop != vips.InterestingNone {

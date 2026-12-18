@@ -52,7 +52,26 @@ func (e *GoImage) Resize(ctx context.Context, dst io.Writer, img *imagefile.Imag
 }
 
 func (e *GoImage) Thumbnail(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
-	return e.resize(dst, img, options, imaging.Thumbnail)
+	return e.resize(dst, img, options, thumbnail(options.Focal))
+}
+
+// thumbnail crops an image around focal (its center when nil) to the shape
+// asked, then scales it to its size.
+func thumbnail(focal *Focal) transformation {
+	if focal == nil {
+		return imaging.Thumbnail
+	}
+
+	return func(img image.Image, width int, height int, filter imaging.ResampleFilter) *image.NRGBA {
+		if width <= 0 || height <= 0 {
+			return imaging.Thumbnail(img, width, height, filter)
+		}
+
+		bounds := img.Bounds()
+		box := cropBox(bounds.Dx(), bounds.Dy(), width, height, *focal).Add(bounds.Min)
+
+		return imaging.Resize(imaging.Crop(img, box), width, height, filter)
+	}
 }
 
 func (e *GoImage) Rotate(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {

@@ -237,6 +237,14 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 		}
 	}
 
+	var focal *backend.Focal
+	if f, ok := qs[constants.FocalParamName].(string); ok {
+		focal, err = backend.ParseFocal(f)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	filter, ok := qs["filter"].(string)
 	if ok && !slices.Contains(constants.Filters, filter) {
 		return nil, fmt.Errorf("parameter \"filter\" has wrong value. Available values are: %v", constants.Filters)
@@ -246,6 +254,7 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 		Color:    color,
 		Degree:   degree,
 		Filter:   filter,
+		Focal:    focal,
 		Height:   height,
 		Position: position,
 		Quality:  quality,
