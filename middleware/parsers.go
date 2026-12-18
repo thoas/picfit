@@ -65,6 +65,9 @@ func KeyParser() gin.HandlerFunc {
 		sorted := setParamsFromURLValues(queryString, c.Request.URL.Query())
 		delete(sorted, constants.SigParamName)
 		delete(sorted, constants.ForceParamName)
+		if format, ok := c.Get(constants.AutoFormatCtx); ok {
+			sorted[constants.AutoFormatCtx] = format
+		}
 
 		if len(sorted) != 0 {
 			serialized := hash.Serialize(sorted)

@@ -26,6 +26,9 @@ type CommandBackend struct {
 
 // Config is the engine config
 type Config struct {
+	// AutoFormats are the formats served, by order of preference, to the clients
+	// which accept them (Accept header) when the request has no fmt parameter.
+	AutoFormats     []string  `mapstructure:"auto_formats"`
 	Backends        *Backends `mapstructure:"backends"`
 	DefaultFormat   string    `mapstructure:"default_format"`
 	Format          string    `mapstructure:"format"`

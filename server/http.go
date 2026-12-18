@@ -145,6 +145,7 @@ func (s *HTTPServer) Init() error {
 	for _, e := range endpoints {
 		views := []gin.HandlerFunc{
 			middleware.ParametersParser(),
+			middleware.FormatNegotiator(s.config.Engine.AutoFormats, s.config.Engine.Format),
 			middleware.KeyParser(),
 			middleware.Security(s.config.SecretKey),
 			middleware.URLParser(s.config.Options.MimetypeDetector, s.processor),

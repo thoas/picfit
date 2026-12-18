@@ -22,6 +22,7 @@ import (
 	"github.com/ulule/gostorages"
 
 	"github.com/thoas/picfit/config"
+	"github.com/thoas/picfit/constants"
 	"github.com/thoas/picfit/engine"
 	"github.com/thoas/picfit/failure"
 	"github.com/thoas/picfit/hash"
@@ -376,6 +377,16 @@ func (p *Processor) processImage(c *gin.Context, storeKey string, async bool) (*
 
 	log.InfoContext(ctx, "Stream image retrieved from storage to process",
 		slog.Duration("duration", endtime.Sub(starttime)))
+
+	// the format negotiated from the Accept header, animated gif keep their format
+	if format, ok := c.Get(constants.AutoFormatCtx); ok && file.Format() != "gif" {
+		withFormat := make(map[string]any, len(qs)+1)
+		for k, v := range qs {
+			withFormat[k] = v
+		}
+		withFormat[constants.FormatParamName] = format
+		qs = withFormat
+	}
 
 	parameters, err := p.NewParameters(ctx, file, qs)
 	if err != nil {

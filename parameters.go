@@ -3,6 +3,7 @@ package picfit
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ const (
 	defaultHeight  = 0
 	defaultUpscale = true
 	defaultWidth   = 0
+	maxDPR         = 5
 )
 
 var formats = map[string]image.Format{
@@ -30,6 +32,7 @@ var formats = map[string]image.Format{
 	"gif":  image.GIF,
 	"jpeg": image.JPEG,
 	"jpg":  image.JPEG,
+	"jxl":  image.JXL,
 	"png":  image.PNG,
 	"tiff": image.TIFF,
 	"webp": image.WEBP,
@@ -60,7 +63,8 @@ func (p *Processor) NewParameters(ctx context.Context, input *image.ImageFile, q
 		format = input.Format()
 	}
 
-	if format == "" {
+	// sources picfit cannot write back (svg, heic, tiff...) use the default format
+	if _, ok := engine.ContentTypes[format]; !ok {
 		format = p.engine.DefaultFormat
 	}
 
@@ -242,15 +246,82 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 		return nil, fmt.Errorf("parameter \"filter\" has wrong value. Available values are: %v", constants.Filters)
 	}
 
+	gravity, ok := qs["gravity"].(string)
+	if ok && !slices.Contains(constants.Gravities, gravity) {
+		return nil, fmt.Errorf("parameter \"gravity\" has wrong value. Available values are: %v", constants.Gravities)
+	}
+
+	var focus *backend.Focus
+	if fp, ok := qs["fp"].(string); ok {
+		focus, err = parseFocus(fp)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var extend bool
+	if e, ok := qs["extend"].(string); ok {
+		extend, err = strconv.ParseBool(e)
+		if err != nil {
+			return nil, fmt.Errorf("parameter \"extend\" should be a boolean: %w", err)
+		}
+	}
+
+	background, ok := qs["bg"].(string)
+	if ok {
+		if _, err := backend.ParseColor(background); err != nil {
+			return nil, fmt.Errorf("parameter \"bg\": %w", err)
+		}
+	}
+
+	if d, ok := qs["dpr"].(string); ok {
+		dpr, err := parseDPR(d)
+		if err != nil {
+			return nil, err
+		}
+		width = int(math.Round(float64(width) * dpr))
+		height = int(math.Round(float64(height) * dpr))
+	}
+
 	return &backend.Options{
-		Color:    color,
-		Degree:   degree,
-		Filter:   filter,
-		Height:   height,
-		Position: position,
-		Quality:  quality,
-		Stick:    stick,
-		Upscale:  upscale,
-		Width:    width,
+		Background: background,
+		Color:      color,
+		Degree:     degree,
+		Extend:     extend,
+		Filter:     filter,
+		Focus:      focus,
+		Gravity:    gravity,
+		Height:     height,
+		Position:   position,
+		Quality:    quality,
+		Stick:      stick,
+		Upscale:    upscale,
+		Width:      width,
 	}, nil
+}
+
+// parseFocus parses a "x,y" focus point, both fractions between 0 and 1.
+func parseFocus(value string) (*backend.Focus, error) {
+	parts := strings.Split(value, ",")
+	if len(parts) != 2 {
+		return nil, fmt.Errorf("parameter \"fp\" should be x,y with values between 0 and 1")
+	}
+	var coords [2]float64
+	for i := range parts {
+		v, err := strconv.ParseFloat(strings.TrimSpace(parts[i]), 64)
+		if err != nil || math.IsNaN(v) || v < 0 || v > 1 {
+			return nil, fmt.Errorf("parameter \"fp\" should be x,y with values between 0 and 1")
+		}
+		coords[i] = v
+	}
+	return &backend.Focus{X: coords[0], Y: coords[1]}, nil
+}
+
+// parseDPR parses the device pixel ratio which multiplies the requested dimensions.
+func parseDPR(value string) (float64, error) {
+	dpr, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(dpr) || dpr <= 0 || dpr > maxDPR {
+		return 0, fmt.Errorf("parameter \"dpr\" should be a number greater than 0 and lower or equal to %d", maxDPR)
+	}
+	return dpr, nil
 }

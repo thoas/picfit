@@ -106,7 +106,7 @@ func TestTransformFlat(t *testing.T) {
 }
 
 func TestTransformFallsBackOnGoImage(t *testing.T) {
-	// vips does not encode GIF
+	// vips resizes animated gifs, GoImage draws flat on every frame
 	operations := flatOperations(t)
 	for i := range operations {
 		operations[i].Options.Format = image.GIF
@@ -114,7 +114,7 @@ func TestTransformFallsBackOnGoImage(t *testing.T) {
 
 	actual, backends, err := transform(t, vipsFirst, "giphy.gif", "image/gif", operations)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"goimage", "goimage"}, backends)
+	assert.Equal(t, []string{"vips", "goimage"}, backends)
 	assert.Equal(t, 200, decodeConfig(t, actual).Width)
 }
 

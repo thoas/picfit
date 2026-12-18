@@ -1,9 +1,12 @@
 package backend
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/color/palette"
 	"image/draw"
 	"image/gif"
@@ -52,6 +55,15 @@ func (e *GoImage) Resize(ctx context.Context, dst io.Writer, img *imagefile.Imag
 }
 
 func (e *GoImage) Thumbnail(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
+	// detecting the interesting area requires libvips
+	if options.detected() {
+		return MethodNotImplementedError
+	}
+
+	if focus, manual := options.focus(); manual {
+		return e.resize(dst, img, options, fillFocus(focus))
+	}
+
 	return e.resize(dst, img, options, imaging.Thumbnail)
 }
 
@@ -88,6 +100,10 @@ func (e *GoImage) Flip(ctx context.Context, dst io.Writer, img *imagefile.ImageF
 }
 
 func (e *GoImage) Fit(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
+	if options.Extend && options.Width > 0 && options.Height > 0 {
+		return e.fitExtend(dst, img, options)
+	}
+
 	if options.Format == imagefile.GIF {
 		err := e.transformGIF(dst, img, options, imaging.Thumbnail)
 		if err != nil {
@@ -103,6 +119,49 @@ func (e *GoImage) Fit(ctx context.Context, dst io.Writer, img *imagefile.ImageFi
 	}
 
 	return e.transform(dst, image, options, imaging.Fit)
+}
+
+// fitExtend fits the image in Width x Height then pads it to these exact dimensions.
+func (e *GoImage) fitExtend(dst io.Writer, img *imagefile.ImageFile, options *Options) error {
+	bg, err := options.background()
+	if err != nil {
+		return err
+	}
+
+	source, err := e.source(img)
+	if err != nil {
+		return err
+	}
+
+	// like vips, fit never upscales
+	fitted := imaging.Fit(source, options.Width, options.Height, imaging.Lanczos)
+
+	return encode(dst, pad(fitted, options.Width, options.Height, bg, options.placement()), options.Format, options.Quality)
+}
+
+// pad places the image in a width x height canvas filled with bg.
+func pad(img image.Image, width, height int, bg color.NRGBA, placement Focus) image.Image {
+	w, h := imageSize(img)
+	if w == width && h == height {
+		return img
+	}
+	canvas := imaging.New(width, height, bg)
+	return imaging.Paste(canvas, img, image.Pt(padOffset(w, width, placement.X), padOffset(h, height, placement.Y)))
+}
+
+// fillFocus returns a transformation covering width x height then cropping around the focus.
+func fillFocus(focus Focus) transformation {
+	return func(img image.Image, width int, height int, filter imaging.ResampleFilter) *image.NRGBA {
+		srcWidth, srcHeight := imageSize(img)
+		if width == 0 || height == 0 {
+			return imaging.Resize(img, width, height, filter)
+		}
+		coverWidth, coverHeight := coverSize(srcWidth, srcHeight, width, height)
+		resized := imaging.Resize(img, coverWidth, coverHeight, filter)
+		left := cropOffset(coverWidth, width, focus.X)
+		top := cropOffset(coverHeight, height, focus.Y)
+		return imaging.Crop(resized, image.Rect(left, top, left+width, top+height))
+	}
 }
 
 func (e *GoImage) Effect(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
@@ -127,6 +186,10 @@ func (e *GoImage) Effect(ctx context.Context, dst io.Writer, img *imagefile.Imag
 }
 
 func (e *GoImage) transformGIF(dst io.Writer, img *imagefile.ImageFile, options *Options, trans transformation) error {
+	if err := handOver(img); err != nil {
+		return err
+	}
+
 	g, err := gif.DecodeAll(img.Stream)
 	if err != nil {
 		return err
@@ -202,7 +265,26 @@ func (e *GoImage) transform(dst io.Writer, img image.Image, options *Options, tr
 }
 
 func (e *GoImage) source(img *imagefile.ImageFile) (image.Image, error) {
+	if err := handOver(img); err != nil {
+		return nil, err
+	}
 	return decode(img.Stream)
+}
+
+// handOver returns MethodNotImplementedError with a rewound stream
+// for the formats Go cannot decode (heic, jxl, svg...), so that the next backend handles them.
+func handOver(img *imagefile.ImageFile) error {
+	data, err := io.ReadAll(img.Stream)
+	if err != nil {
+		return err
+	}
+	img.Stream.Close()
+	rewind(img, data)
+
+	if _, _, err := image.DecodeConfig(bytes.NewReader(data)); errors.Is(err, image.ErrFormat) {
+		return MethodNotImplementedError
+	}
+	return nil
 }
 
 func scalingFactor(srcWidth int, srcHeight int, destWidth int, destHeight int) float64 {

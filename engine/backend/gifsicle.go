@@ -58,6 +58,11 @@ func (b *Gifsicle) Resize(ctx context.Context, dst io.Writer, imgfile *image.Ima
 
 // Thumbnail implements Backend.
 func (b *Gifsicle) Thumbnail(ctx context.Context, dst io.Writer, imgfile *image.ImageFile, opts *Options) error {
+	// gifsicle only crops the centre
+	if _, manual := opts.focus(); manual || opts.detected() {
+		return MethodNotImplementedError
+	}
+
 	data, err := io.ReadAll(imgfile.Stream)
 	if err != nil {
 		return errors.WithStack(err)
