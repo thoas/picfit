@@ -23,7 +23,7 @@ func Serialize(obj any) string {
 func Shard(str string, width int, depth int, restOnly bool) []string {
 	var results []string
 
-	for i := 0; i < depth; i++ {
+	for i := range depth {
 		results = append(results, str[(width*i):(width*(i+1))])
 	}
 

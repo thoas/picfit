@@ -193,7 +193,7 @@ func OperationParser() gin.HandlerFunc {
 			_, ok := engine.Operations[operations[i]]
 			if !ok {
 				params := make(map[string]string)
-				for _, p := range strings.Split(operations[i], " ") {
+				for p := range strings.SplitSeq(operations[i], " ") {
 					l := strings.Split(p, ":")
 					if len(l) > 1 {
 						params[l[0]] = l[1]

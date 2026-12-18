@@ -35,7 +35,7 @@ func FormatNegotiator(autoFormats []string, forcedFormat string) gin.HandlerFunc
 // Wildcards are ignored: browsers send image/* without supporting every format.
 func NegotiateFormat(accept string, formats []string) string {
 	accepted := map[string]bool{}
-	for _, mediaRange := range strings.Split(accept, ",") {
+	for mediaRange := range strings.SplitSeq(accept, ",") {
 		parts := strings.Split(mediaRange, ";")
 		mediaType := strings.ToLower(strings.TrimSpace(parts[0]))
 		q := 1.0

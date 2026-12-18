@@ -139,14 +139,8 @@ func computecrop(srcw, srch, destw, desth int) (left, top, cropw, croph int) {
 		cropw = srcw
 	}
 
-	left = int(float64(srcw-cropw) * 0.5)
-	if left < 0 {
-		left = 0
-	}
+	left = max(int(float64(srcw-cropw)*0.5), 0)
 
-	top = int(float64(srch-croph) * 0.5)
-	if top < 0 {
-		top = 0
-	}
+	top = max(int(float64(srch-croph)*0.5), 0)
 	return
 }

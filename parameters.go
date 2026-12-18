@@ -138,7 +138,7 @@ func (p *Processor) NewParameters(ctx context.Context, input *image.ImageFile, q
 func (p Processor) NewEngineOperationFromQuery(ctx context.Context, op string) (*engine.EngineOperation, error) {
 	params := make(map[string]any)
 	var imagePaths []string
-	for _, p := range strings.Split(op, " ") {
+	for p := range strings.SplitSeq(op, " ") {
 		l := strings.Split(p, ":")
 		if len(l) > 1 {
 			if l[0] == "path" {

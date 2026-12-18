@@ -1,12 +1,9 @@
 package image
 
+import "slices"
+
 func matchInArray(arr []string, value string) bool {
-	for _, v := range arr {
-		if v == value {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(arr, value)
 }
 
 func mapKeys(mapping map[string][]string) []string {

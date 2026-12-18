@@ -7,6 +7,7 @@ import (
 	imagepkg "image"
 	"io"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os"
 	filepathpkg "path/filepath"
@@ -414,9 +415,7 @@ func (p *Processor) processImage(c *gin.Context, storeKey string, async bool) (*
 	// the format negotiated from the Accept header, animated gif keep their format
 	if format, ok := c.Get(constants.AutoFormatCtx); ok && file.Format() != "gif" {
 		withFormat := make(map[string]any, len(qs)+1)
-		for k, v := range qs {
-			withFormat[k] = v
-		}
+		maps.Copy(withFormat, qs)
 		withFormat[constants.FormatParamName] = format
 		qs = withFormat
 	}
