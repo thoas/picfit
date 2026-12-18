@@ -67,7 +67,11 @@ func main() {
 					os.Exit(1)
 				}
 
-				appended := signature.AppendSign(key, queryString)
+				appended, err := signature.AppendSignRaw(key, queryString)
+				if err != nil {
+					fmt.Println(err.Error())
+					os.Exit(1)
+				}
 
 				fmt.Fprintf(os.Stdout, "Query String: %s\n", queryString)
 				fmt.Fprintf(os.Stdout, "Signature: %s\n", sig)

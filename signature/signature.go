@@ -43,7 +43,8 @@ func Sign(key string, qs string) string {
 	return hex.EncodeToString(byteArray)
 }
 
-// SignRaw encodes raw query string (not sorted) using a key
+// SignRaw signs a raw query string, whatever the order of its parameters,
+// the way the server verifies it: parameters sorted by key
 func SignRaw(key string, queryString string) (string, error) {
 	values, err := url.ParseQuery(queryString)
 	if err != nil {
@@ -53,12 +54,26 @@ func SignRaw(key string, queryString string) (string, error) {
 	return Sign(key, values.Encode()), nil
 }
 
-// AppendSign appends the signature to query string
+// AppendSign appends the signature of the query string, as given, to it:
+// the query string must already be sorted by key, see AppendSignRaw
 func AppendSign(key string, qs string) string {
-	signature := Sign(key, qs)
+	return appendSig(qs, Sign(key, qs))
+}
 
+// AppendSignRaw appends to a raw query string, whatever the order of its
+// parameters, the signature the server expects
+func AppendSignRaw(key string, queryString string) (string, error) {
+	sig, err := SignRaw(key, queryString)
+	if err != nil {
+		return "", err
+	}
+
+	return appendSig(queryString, sig), nil
+}
+
+func appendSig(qs string, sig string) string {
 	params := url.Values{}
-	params.Add("sig", signature)
+	params.Add("sig", sig)
 
 	return fmt.Sprintf("%s&%s", qs, params.Encode())
 }
