@@ -95,9 +95,9 @@ Environment variables
 
 Every setting can also be given by an environment variable, which wins over the configuration
 file: ``PICFIT_`` then its key in upper case, its dots and dashes as underscores. A list is
-given comma-separated. Lists of objects (``allowed_sizes``…) and maps (``sentry.tags``) can
-only be set in the file. Without a configuration file, the settings come from the environment
-variables alone.
+given comma-separated, a list of objects (``options.allowed_sizes``…) or a map
+(``sentry.tags``) in JSON. Without a configuration file, the settings come from the
+environment variables alone.
 
 .. code-block:: sh
 
@@ -109,6 +109,8 @@ variables alone.
     PICFIT_STORAGE_DST_LOCATION=thumbnails
     PICFIT_ALLOWED_ORIGINS=https://a.example.com,https://b.example.com
     PICFIT_KVSTORE_REDIS_CLUSTER_ADDRS=10.0.0.1:6379,10.0.0.2:6379
+    PICFIT_OPTIONS_ALLOWED_SIZES='[{"width": 100, "height": 100}, {"width": 400}]'
+    PICFIT_SENTRY_TAGS='{"env": "production"}'
 
 Basic
 -----

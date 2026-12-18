@@ -1,6 +1,8 @@
 package config
 
 import (
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -29,6 +31,10 @@ func TestLoadFromEnv(t *testing.T) {
 	t.Setenv("PICFIT_STORAGE_DST_TYPE", "s3")
 	t.Setenv("PICFIT_STORAGE_DST_LOCATION", "picfit")
 	t.Setenv("PICFIT_KVSTORE_CACHE_EXPIRATION", "60")
+	t.Setenv("PICFIT_OPTIONS_ALLOWED_SIZES", `[{"width": 100, "height": 50}, {"width": 400}]`)
+	t.Setenv("PICFIT_OPTIONS_MAX_IMAGE_DIMENSIONS_WIDTH", "8000")
+	t.Setenv("PICFIT_SENTRY_DSN", "https://key@sentry.example.com/1")
+	t.Setenv("PICFIT_SENTRY_TAGS", `{"env": "production"}`)
 
 	cfg, err := LoadFromContent(`{
 	  "secret_key": "from the file",
@@ -58,6 +64,49 @@ func TestLoadFromEnv(t *testing.T) {
 	}
 	if cfg.KVStore.Cache.Expiration != 60 {
 		t.Fatalf("kvstore.cache.expiration = %d", cfg.KVStore.Cache.Expiration)
+	}
+	// Lists of objects and maps, in JSON.
+	sizes := cfg.Options.AllowedSizes
+	if len(sizes) != 2 || sizes[0] != (AllowedSize{Width: 100, Height: 50}) || sizes[1].Width != 400 {
+		t.Fatalf("options.allowed_sizes = %#v", sizes)
+	}
+	if cfg.Options.MaxImageDimensions == nil || cfg.Options.MaxImageDimensions.Width != 8000 {
+		t.Fatalf("options.max_image_dimensions = %#v", cfg.Options.MaxImageDimensions)
+	}
+	if cfg.Sentry == nil || cfg.Sentry.DSN != "https://key@sentry.example.com/1" ||
+		cfg.Sentry.Tags["env"] != "production" {
+		t.Fatalf("sentry = %#v", cfg.Sentry)
+	}
+}
+
+func TestLoadFromEnvInvalidJSON(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+
+	t.Setenv("PICFIT_OPTIONS_ALLOWED_SIZES", "100x100")
+	if _, err := LoadFromContent(`{}`); err == nil ||
+		!strings.Contains(err.Error(), "PICFIT_OPTIONS_ALLOWED_SIZES") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+// Every setting has its variable: a new field of Config needs no change here.
+func TestEveryKeyHasAVariable(t *testing.T) {
+	paths := map[string]bool{}
+	for _, key := range envKeys(reflect.TypeOf(Config{}), "") {
+		paths[key.path] = true
+	}
+	for _, path := range []string{
+		"allowed_headers", "debug", "port", "secret_key",
+		"engine.backends.vips.concurrency", "engine.jpeg_quality",
+		"kvstore.prefix", "kvstore.redis.host", "kvstore.redis-roundrobin.addrs",
+		"logger.level", "options.allowed_sizes", "options.max_processor_concurrent_operations",
+		"sentry.dsn", "sentry.tags", "shard.restonly",
+		"storage.src.access_key_id", "storage.dst-ro.location",
+	} {
+		if !paths[path] {
+			t.Errorf("no variable for %s", path)
+		}
 	}
 }
 
