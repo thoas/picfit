@@ -407,7 +407,7 @@ Parameters to call the picfit service are:
 
 .. code-block:: html
 
-    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}&focal={focal}"
+    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}&focal={focal}&gravity={gravity}&extend={extend}&bg={bg}&dpr={dpr}&preset={preset}"
 
 - **path** - The filepath to load the image using your source storage
 - **operation** - The operation to perform, see Operations_
@@ -423,6 +423,11 @@ Parameters to call the picfit service are:
 - **position** - The position to flip the image
 - **filter** - The filter for the effect operation (``blur``)
 - **focal** - The point a thumbnail keeps in view when it crops, see Thumbnail_
+- **gravity** - The part of the image kept by ``thumbnail``, or where ``fit`` places it with ``extend``, see Thumbnail_
+- **extend** - Pads the result of ``fit`` to the exact requested dimensions, see Fit_
+- **bg** - The color of the area added by ``extend``, ``RRGGBB`` or ``RRGGBBAA``
+- **dpr** - The device pixel ratio, between ``0`` and ``5``, which multiplies ``w`` and ``h``: ``w=100&dpr=2`` generates a 200 pixels wide image for high density screens, see also `Client Hints`_
+- **preset** - Named sets of parameters, separated by commas, see Presets_
 
 To use this service, include the service url as replacement
 for your images, for example:
@@ -465,6 +470,123 @@ picfit currently supports the following image formats:
 - ``image/bmp`` with the keyword ``bmp``
 - ``image/webp`` with the keyword ``webp``
 - ``image/avif`` with the keyword ``avif``
+- ``image/jxl`` (JPEG XL) with the keyword ``jxl``, with the ``vips`` backend only and
+  once enabled in ``untrusted_formats``, see Backends_
+
+The ``vips`` backend also reads these formats, which picfit does not write:
+the result uses the ``fmt`` parameter or ``default_format`` (``png`` by default).
+
+- ``image/heic`` and ``image/heif``, photos of recent phones, they require the
+  ``libheif-plugin-libde265`` package
+- ``image/tiff``
+- ``image/svg+xml``, rendered by librsvg which does not load external resources,
+  once enabled in ``untrusted_formats``, see Backends_
+
+Animated GIF and WebP sources keep their frames with the ``vips`` backend when
+the output is GIF or WebP, for the ``resize``, ``thumbnail`` and ``fit`` operations.
+``extend``, the ``smart`` and ``entropy`` gravities and the other operations use the first frame.
+
+Automatic format
+----------------
+
+picfit can serve the most efficient format each client supports,
+as told by its ``Accept`` header, when the request has no ``fmt`` parameter:
+
+``config.json``
+
+.. code-block:: json
+
+    {
+      "engine": {
+        "auto_formats": ["avif", "webp"]
+      }
+    }
+
+The first format of the list explicitly accepted by the client is used (``image/*``
+does not count), the source format otherwise. The format is part of the cache key and
+responses carry a ``Vary: Accept`` header, so that a CDN stores a version per format.
+Animated GIF sources keep their format. ``auto_formats`` is ignored when ``engine.format`` is set.
+
+Presets
+-------
+
+A preset is a named set of parameters, written as a query string:
+
+``config.json``
+
+.. code-block:: json
+
+    {
+      "options": {
+        "presets": {
+          "thumb": "op=thumbnail&w=200&h=200&gravity=smart",
+          "webp": "fmt=webp&q=80"
+        }
+      }
+    }
+
+``/display?url=...&preset=thumb`` is the same as ``/display?url=...&op=thumbnail&w=200&h=200&gravity=smart``.
+
+- Several presets are separated by commas: ``preset=thumb,webp``. A preset overrides
+  the presets before it.
+- The parameters of the request override the presets: ``preset=thumb&w=100``.
+- Preset names are case insensitive. A preset cannot set ``url``, ``path``, ``sig``,
+  ``force`` or ``preset``. An unknown preset returns a ``400 Bad Request``.
+- The signature of a signed request covers the ``preset`` parameter, not its content.
+  The cache key covers the content: changing a preset generates new images.
+
+Client Hints
+------------
+
+With ``enable_client_hints``, picfit reads the `Client Hints
+<https://developer.mozilla.org/en-US/docs/Web/HTTP/Client_hints>`__ the browsers send:
+
+- ``Sec-CH-DPR`` (or ``DPR``) is used as ``dpr`` when the request has none.
+- ``Sec-CH-Width`` (or ``Width``), the width in physical pixels the image is displayed at,
+  is used as ``w`` when the request has no ``w`` and no ``h``. The device pixel ratio
+  is not applied again.
+
+``config.json``
+
+.. code-block:: json
+
+    {
+      "options": {
+        "enable_client_hints": true
+      }
+    }
+
+Responses carry ``Accept-CH`` and ``Vary`` headers for these hints, so that a CDN stores a
+version per value. Browsers send the hints to another origin only when the page delegates them,
+for example with ``<meta http-equiv="Delegate-CH" content="sec-ch-dpr https://picfit.example.com; sec-ch-width https://picfit.example.com">``,
+and ``Sec-CH-Width`` only for images with a ``sizes`` attribute. The DPR is rounded to two
+decimals and capped to ``5``.
+
+Fallback image
+--------------
+
+``display`` can return a fallback image when the source cannot be retrieved: a missing file,
+an unreachable url or an error status. The fallback image goes through the requested operations
+and format, it is not stored and is served with ``Cache-Control: no-cache``.
+
+``config.json``
+
+.. code-block:: json
+
+    {
+      "options": {
+        "fallback_image": {
+          "path": "/etc/picfit/placeholder.png",
+          "status_code": 404
+        }
+      }
+    }
+
+- ``path`` is a file on the local filesystem, read at startup.
+- ``status_code`` is the status of the response, ``200`` by default.
+
+A url refused by `Source URL restrictions`_ keeps its error, and ``get`` and ``redirect``
+are not concerned since they return the location of a stored image.
 
 Operations
 ==========
@@ -498,12 +620,34 @@ crops it to the specified width and height and returns the transformed image.
 -  **h** - The desired height of the image
 -  **focal** - The point of the image to keep in view, ``x,y`` from ``0``
    (left, top) to ``1`` (right, bottom); its center by default
+-  **gravity** - The part of the image kept by the crop when there is no ``focal``, ``center`` by default:
+   ``north``, ``south``, ``east``, ``west``, ``northeast``, ``northwest``, ``southeast``, ``southwest``,
+   ``smart`` (the most interesting area, as detected by libvips) or ``entropy`` (the area with the most details)
 
 The part kept is the largest one of the shape asked, as centered on the
 focal point as the image allows: ``focal=0.3,0.6`` keeps a face on the left
-of a landscape in a square thumbnail.
+of a landscape in a square thumbnail. ``smart`` and ``entropy`` require the ``vips`` backend.
 
 You have to pass the ``thumbnail`` value to the ``op`` parameter
+to use this operation.
+
+Fit
+---
+
+Fit scales the image down to fit in the specified width and height,
+keeping its aspect ratio. It never scales the image up.
+
+-  **w** - The maximum width of the image
+-  **h** - The maximum height of the image
+-  **extend** - ``1`` pads the result to exactly ``w`` x ``h``
+-  **bg** - The color of the padding, ``RRGGBB`` or ``RRGGBBAA``: transparent by default
+   for the formats with an alpha channel, white for JPEG and BMP
+-  **gravity** - Where the image is placed in the padding, ``center`` by default
+
+``/display?path=photo.jpg&op=fit&w=400&h=400&extend=1&bg=ffffff`` returns a 400x400 image,
+the photo is centered on a white background.
+
+You have to pass the ``fit`` value to the ``op`` parameter
 to use this operation.
 
 Flip
@@ -740,10 +884,41 @@ under ``storage`` are not affected. ``secret_key`` remains a separate control.
       "options": {
         "block_private_networks": true,
         "allowed_source_hosts": [
-          "images.example.com"
+          "images.example.com",
+          "*.cdn.example.com"
         ]
       }
     }
+
+An entry starting with ``*.`` allows every subdomain: ``*.cdn.example.com`` allows
+``a.cdn.example.com`` but not ``cdn.example.com``.
+
+Source limits
+-------------
+
+These options protect picfit from sources too expensive to process. A rejected source
+returns a ``400 Bad Request``.
+
+- ``max_source_file_size`` is the maximum size of a source in bytes. The source is read
+  up to this size, from a url or a storage.
+- ``max_animation_frames`` is the maximum number of frames of an animated GIF or WebP source.
+- ``source_timeout`` is the timeout in seconds to download a source from its url,
+  ``10`` by default.
+
+``config.json``
+
+.. code-block:: json
+
+    {
+      "options": {
+        "max_source_file_size": 20000000,
+        "max_animation_frames": 300,
+        "source_timeout": 5
+      }
+    }
+
+See also `Max image dimensions`_ and `Maximum image pixels`_. When a limit is configured,
+the dimensions of the HEIC, JPEG XL and SVG sources are read with libvips.
 
 Limiting allowed sizes
 ----------------------
@@ -871,12 +1046,29 @@ accepting the output content type. A backend which does not support an operation
 hands it to the next one.
 
 * ``vips``: `libvips <https://www.libvips.org/>`_, the fastest and least memory hungry one.
-  Handles jpeg, png, webp and avif outputs for every operation.
+  Handles jpeg, png, webp, avif, gif and jxl outputs for every operation but ``flat`` with gif,
+  reads heic, tiff, jxl and svg sources, keeps the frames of animations.
   avif requires libvips built with libheif and an AV1 encoder (aom or rav1e).
   ``concurrency`` is the number of libvips threads per image, ``0`` uses the libvips default
   (one per core). ``1`` gives a better throughput when picfit serves concurrent requests.
 * ``goimage``: pure Go, handles every operation and format.
 * ``gifsicle``: animated gif ``resize`` and ``thumbnail``, requires the ``gifsicle`` binary.
+
+libvips does not consider its SVG and JPEG XL codecs safe for untrusted input,
+picfit blocks them unless they are listed in ``untrusted_formats``:
+
+.. code-block:: json
+
+    {
+      "engine": {
+        "backends": {
+          "vips": {
+            "mimetypes": ["image/jpeg", "image/png", "image/webp", "image/jxl"],
+            "untrusted_formats": ["svg", "jxl"]
+          }
+        }
+      }
+    }
 
 Without ``backends``, only ``goimage`` is used.
 

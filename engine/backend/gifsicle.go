@@ -58,6 +58,11 @@ func (b *Gifsicle) Resize(ctx context.Context, dst io.Writer, imgfile *image.Ima
 
 // Thumbnail implements Backend.
 func (b *Gifsicle) Thumbnail(ctx context.Context, dst io.Writer, imgfile *image.ImageFile, opts *Options) error {
+	// detecting the interesting area requires libvips
+	if opts.detected() {
+		return MethodNotImplementedError
+	}
+
 	data, err := io.ReadAll(imgfile.Stream)
 	if err != nil {
 		return errors.WithStack(err)
@@ -74,7 +79,8 @@ func (b *Gifsicle) Thumbnail(ctx context.Context, dst io.Writer, imgfile *image.
 	}
 
 	bounds := img.Bounds()
-	box := cropBox(bounds.Dx(), bounds.Dy(), opts.Width, opts.Height, focalOf(opts))
+	focal, _ := opts.focus()
+	box := cropBox(bounds.Dx(), bounds.Dy(), opts.Width, opts.Height, focal)
 	cropOption := fmt.Sprintf("%d,%d+%dx%d", box.Min.X, box.Min.Y, box.Dx(), box.Dy())
 	resizeOption := fmt.Sprintf("%dx%d", opts.Width, opts.Height)
 

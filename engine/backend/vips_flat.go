@@ -19,7 +19,8 @@ import (
 // Flat implements Backend, it draws options.Images on the background
 // with the same geometry as GoImage.Flat.
 func (b *Vips) Flat(ctx context.Context, dst io.Writer, background *imagefile.ImageFile, options *Options) error {
-	if !vipsCanSave(options.Format) {
+	// GoImage draws the foreground on every frame of animated gifs
+	if !vipsCanSave(options.Format) || options.Format == imagefile.GIF {
 		return MethodNotImplementedError
 	}
 

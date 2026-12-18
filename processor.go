@@ -3,10 +3,13 @@ package picfit
 import (
 	"bytes"
 	"context"
+	stderrors "errors"
 	"fmt"
 	imagepkg "image"
 	"io"
 	"log/slog"
+	"maps"
+	"mime"
 	"net/url"
 	"os"
 	filepathpkg "path/filepath"
@@ -22,7 +25,9 @@ import (
 	"github.com/ulule/gostorages"
 
 	"github.com/thoas/picfit/config"
+	"github.com/thoas/picfit/constants"
 	"github.com/thoas/picfit/engine"
+	"github.com/thoas/picfit/engine/backend"
 	"github.com/thoas/picfit/failure"
 	"github.com/thoas/picfit/hash"
 	httppkg "github.com/thoas/picfit/http"
@@ -47,8 +52,20 @@ type Processor struct {
 	maxImageDimensions  *config.AllowedSize
 	maxImagePixels      int64
 
+	maxSourceFileSize  int64
+	maxAnimationFrames int
+
+	fallbackImage  []byte
+	fallbackName   string
+	fallbackStatus int
+
 	urlPolicy httppkg.FetchPolicy
 	urlClient *httppkg.Client
+}
+
+// HasFallbackImage reports whether an image is displayed instead of a source that cannot be retrieved.
+func (p *Processor) HasFallbackImage() bool {
+	return p.fallbackImage != nil
 }
 
 // URLFetchPolicy is the policy applied to user-supplied url fetches.
@@ -277,7 +294,7 @@ func (p *Processor) ProcessContext(c *gin.Context, opts ...Option) (*image.Image
 			// no such file, just reprocess (maybe file cache was purged)
 			if err != nil {
 				if os.IsNotExist(err) {
-					return p.processImage(c, storeKey, options.Async)
+					return p.processImage(c, storeKey, options)
 				}
 
 				return nil, errors.WithStack(err)
@@ -303,7 +320,7 @@ func (p *Processor) ProcessContext(c *gin.Context, opts ...Option) (*image.Image
 		log.InfoContext(ctx, "Force activated, key will be re-processed")
 	}
 
-	return p.processImage(c, storeKey, options.Async)
+	return p.processImage(c, storeKey, options)
 }
 
 func (p *Processor) fileFromStorage(ctx context.Context, key string, filepath string, load bool) (*image.ImageFile, error) {
@@ -328,40 +345,42 @@ func (p *Processor) fileFromStorage(ctx context.Context, key string, filepath st
 	return file, nil
 }
 
-func (p *Processor) processImage(c *gin.Context, storeKey string, async bool) (*image.ImageFile, error) {
+func (p *Processor) processImage(c *gin.Context, storeKey string, options Options) (*image.ImageFile, error) {
 	var (
+		file     *image.ImageFile
 		filepath string
 		err      error
 		ctx      = c.Request.Context()
 		log      = p.Logger.With(slog.String("key", storeKey))
 	)
 
-	file := &image.ImageFile{
-		Key:     storeKey,
-		Storage: p.destinationStorage,
-		Headers: map[string]string{},
-	}
-
 	qs := c.MustGet("parameters").(map[string]any)
 	starttime := time.Now()
-	u, exists := c.Get("url")
-	if exists {
-		file, err = image.FromURL(ctx, u.(*url.URL), p.urlClient)
-	} else {
-		// URL provided we use http protocol to retrieve it
-		filepath = qs["path"].(string)
-		if !p.FileExists(ctx, filepath) {
-			return nil, errors.Wrapf(failure.ErrFileNotExists, "unable to process image, file does exist: %s", filepath)
-		}
-
-		file, err = image.FromStorage(ctx, p.sourceStorage, filepath)
-	}
+	file, filepath, err = p.source(ctx, c, qs)
+	fallback := false
 	if err != nil {
-		return nil, errors.Wrap(err, "unable to process image")
+		if !options.Fallback || !p.canFallback(ctx, err) {
+			return nil, errors.Wrap(err, "unable to process image")
+		}
+		log.WarnContext(ctx, "Source cannot be retrieved, fallback image displayed", slog.Any("error", err))
+		file = p.fallbackFile()
+		fallback = true
 	}
 	endtime := time.Now()
 
+	if err := p.checkSourceFileSize(file); err != nil {
+		return nil, err
+	}
+
 	sourceconfig, sourceformat, err := decodeConfig(file)
+	if err != nil && p.hasImageLimits() {
+		// Go cannot read the header of heic, jxl or svg sources, libvips can
+		var info backend.ImageInfo
+		if info, err = probe(file); err == nil {
+			sourceconfig = imagepkg.Config{Width: info.Width, Height: info.Height}
+			sourceformat = info.Format
+		}
+	}
 	if err != nil {
 		// the dimensions of an unreadable header cannot be checked
 		if p.hasImageLimits() {
@@ -370,6 +389,9 @@ func (p *Processor) processImage(c *gin.Context, storeKey string, async bool) (*
 		sourceformat = "unknown"
 	}
 	if err := p.checkImageMaxDimension(sourceconfig); err != nil {
+		return nil, err
+	}
+	if err := p.checkAnimationFrames(file, sourceformat); err != nil {
 		return nil, err
 	}
 
@@ -390,6 +412,14 @@ func (p *Processor) processImage(c *gin.Context, storeKey string, async bool) (*
 
 	log.InfoContext(ctx, "Stream image retrieved from storage to process",
 		slog.Duration("duration", endtime.Sub(starttime)))
+
+	// the format negotiated from the Accept header, animated gif keep their format
+	if format, ok := c.Get(constants.AutoFormatCtx); ok && qs[constants.FormatParamName] == nil && file.Format() != "gif" {
+		withFormat := make(map[string]any, len(qs)+1)
+		maps.Copy(withFormat, qs)
+		withFormat[constants.FormatParamName] = format
+		qs = withFormat
+	}
 
 	parameters, err := p.NewParameters(ctx, file, qs)
 	if err != nil {
@@ -442,7 +472,13 @@ func (p *Processor) processImage(c *gin.Context, storeKey string, async bool) (*
 	file.HTTPStream = io.NopCloser(bytes.NewReader(data))
 	file.StorageStream = bytes.NewReader(data)
 	file.Storage = p.destinationStorage
-	if async {
+	switch {
+	case fallback:
+		// the fallback image is not stored: the source may come back
+		delete(file.Headers, "ETag")
+		file.Headers["Cache-Control"] = "no-cache"
+		file.Status = p.fallbackStatus
+	case options.Async:
 		go func() {
 			storectx, cancel := context.WithTimeout(context.Background(), time.Second*60)
 			defer cancel()
@@ -451,7 +487,7 @@ func (p *Processor) processImage(c *gin.Context, storeKey string, async bool) (*
 				log.ErrorContext(storectx, "storage failed", slog.Any("error", err))
 			}
 		}()
-	} else {
+	default:
 		if err := p.Store(c.Request.Context(), log, filepath, file); err != nil {
 			log.ErrorContext(c.Request.Context(), "storage failed", slog.Any("error", err))
 		}
@@ -468,6 +504,40 @@ func (p *Processor) processImage(c *gin.Context, storeKey string, async bool) (*
 		slog.Duration("duration", endtime.Sub(starttime)))
 
 	return file, nil
+}
+
+// source retrieves the source image from its url or from the source storage.
+func (p *Processor) source(ctx context.Context, c *gin.Context, qs map[string]any) (*image.ImageFile, string, error) {
+	if u, exists := c.Get("url"); exists {
+		file, err := image.FromURL(ctx, u.(*url.URL), p.urlClient)
+		return file, "", err
+	}
+
+	filepath, _ := qs["path"].(string)
+	if !p.FileExists(ctx, filepath) {
+		return nil, filepath, errors.Wrapf(failure.ErrFileNotExists, "unable to process image, file does exist: %s", filepath)
+	}
+	file, err := image.FromStorage(ctx, p.sourceStorage, filepath)
+	return file, filepath, err
+}
+
+// canFallback reports whether the fallback image replaces a source that cannot be retrieved:
+// a url refused by the fetch policy or a cancelled request keep their error.
+func (p *Processor) canFallback(ctx context.Context, err error) bool {
+	return p.fallbackImage != nil && ctx.Err() == nil && !stderrors.Is(err, httppkg.ErrURLNotAllowed)
+}
+
+// fallbackFile returns the fallback image as a source.
+func (p *Processor) fallbackFile() *image.ImageFile {
+	file := &image.ImageFile{
+		Filepath: p.fallbackName,
+		Headers:  map[string]string{},
+		Stream:   io.NopCloser(bytes.NewReader(p.fallbackImage)),
+	}
+	if contentType := mime.TypeByExtension(filepathpkg.Ext(p.fallbackName)); contentType != "" {
+		file.Headers["Content-Type"] = contentType
+	}
+	return file
 }
 
 // ShardFilename shards a filename based on config
@@ -533,6 +603,52 @@ func decodeConfig(file *image.ImageFile) (imagepkg.Config, string, error) {
 	imageconfig, format, err := imagepkg.DecodeConfig(io.TeeReader(stream, &header))
 	file.Stream = readCloser{Reader: io.MultiReader(&header, stream), Closer: stream}
 	return imageconfig, format, err
+}
+
+// checkSourceFileSize reads the source in memory, up to the maximum size.
+func (p *Processor) checkSourceFileSize(file *image.ImageFile) error {
+	if p.maxSourceFileSize <= 0 || file.Stream == nil {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(file.Stream, p.maxSourceFileSize+1))
+	file.Stream.Close()
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	if int64(len(data)) > p.maxSourceFileSize {
+		return binding.Errors{binding.NewError([]string{"size"}, failure.ErrFileMaxSize.Error(), fmt.Sprintf("max source file size is %d bytes", p.maxSourceFileSize))}
+	}
+	file.Stream = io.NopCloser(bytes.NewReader(data))
+	return nil
+}
+
+// checkAnimationFrames counts the frames of gif and webp sources with libvips.
+func (p *Processor) checkAnimationFrames(file *image.ImageFile, format string) error {
+	if p.maxAnimationFrames <= 0 || (format != "gif" && format != "webp") {
+		return nil
+	}
+	info, err := probe(file)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	if info.Pages > p.maxAnimationFrames {
+		return binding.Errors{binding.NewError([]string{"frames"}, failure.ErrFileMaxFrames.Error(), fmt.Sprintf("max animation frames is %d, image has %d", p.maxAnimationFrames, info.Pages))}
+	}
+	return nil
+}
+
+// probe reads the source in memory and its header with libvips.
+func probe(file *image.ImageFile) (backend.ImageInfo, error) {
+	if file.Stream == nil {
+		return backend.ImageInfo{}, errors.New("image has no stream")
+	}
+	data, err := io.ReadAll(file.Stream)
+	file.Stream.Close()
+	file.Stream = io.NopCloser(bytes.NewReader(data))
+	if err != nil {
+		return backend.ImageInfo{}, errors.WithStack(err)
+	}
+	return backend.Probe(data)
 }
 
 func (p *Processor) hasImageLimits() bool {

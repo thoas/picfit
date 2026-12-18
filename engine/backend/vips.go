@@ -40,9 +40,21 @@ var (
 		vips.ImageTypeWebp,
 		vips.ImageTypeGif,
 		vips.ImageTypeTiff,
-		// avif sources are reported as heif, both use the heif loader
+		// avif and heic sources are reported as heif, both use the heif loader
 		vips.ImageTypeHeif,
+		vips.ImageTypeAvif,
+		vips.ImageTypeJxl,
+		// rendered by librsvg, which does not load external resources
+		vips.ImageTypeSvg,
 	}
+)
+
+type scaleMode int
+
+const (
+	modeResize scaleMode = iota
+	modeThumbnail
+	modeFit
 )
 
 type sizeFunc func(srcWidth, srcHeight, width, height int) (int, int)
@@ -55,6 +67,17 @@ type Vips struct {
 // NewVips starts libvips once for the process and returns the backend.
 // concurrency is the number of libvips worker threads per image, 0 uses the libvips default.
 func NewVips(concurrency int, logger *slog.Logger) *Vips {
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	startVips(concurrency, logger)
+
+	return &Vips{logger: logger}
+}
+
+// startVips starts libvips once for the process, the first caller sets the concurrency.
+func startVips(concurrency int, logger *slog.Logger) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -73,9 +96,9 @@ func NewVips(concurrency int, logger *slog.Logger) *Vips {
 			ConcurrencyLevel: concurrency,
 			VectorEnabled:    true,
 		})
-	})
 
-	return &Vips{logger: logger}
+		blockVipsOperations(VipsUntrustedFormats(), true)
+	})
 }
 
 func (b *Vips) String() string {
@@ -84,17 +107,17 @@ func (b *Vips) String() string {
 
 // Resize implements Backend.
 func (b *Vips) Resize(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
-	return b.scale(ctx, dst, img, options, resizeSize, vips.InterestingNone)
+	return b.scale(ctx, dst, img, options, modeResize)
 }
 
 // Thumbnail implements Backend.
 func (b *Vips) Thumbnail(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
-	return b.scale(ctx, dst, img, options, resizeSize, vips.InterestingCentre)
+	return b.scale(ctx, dst, img, options, modeThumbnail)
 }
 
 // Fit implements Backend.
 func (b *Vips) Fit(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
-	return b.scale(ctx, dst, img, options, fitSize, vips.InterestingNone)
+	return b.scale(ctx, dst, img, options, modeFit)
 }
 
 // Flip implements Backend.
@@ -139,7 +162,7 @@ func (b *Vips) Effect(ctx context.Context, dst io.Writer, img *imagefile.ImageFi
 }
 
 // scale follows the GoImage rules: no upscale unless requested, output dimensions computed like imaging.
-func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options, size sizeFunc, crop vips.Interesting) error {
+func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options, mode scaleMode) error {
 	if !vipsCanSave(options.Format) {
 		return MethodNotImplementedError
 	}
@@ -150,58 +173,190 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 	}
 	defer image.Close()
 
+	focus, manualCrop := options.focus()
+	manualCrop = manualCrop && mode == modeThumbnail
+	extend := options.Extend && mode == modeFit && options.Width > 0 && options.Height > 0
+	// detections and extend work on the first frame only
+	animated := vipsIsAnimated(image, options.Format) && !extend && !(mode == modeThumbnail && options.detected())
+	// libvips thumbnail drops the frames when it crops, they are cropped one by one instead
+	manualCrop = manualCrop || (animated && mode == modeThumbnail)
+
+	loaderOptions := "fail_on=error"
+	if animated {
+		loaderOptions += ",n=-1"
+	}
+
+	size := resizeSize
+	if mode == modeFit {
+		size = fitSize
+	}
+
 	srcWidth, srcHeight := image.Width(), image.Height()
-	if options.Width == 0 && options.Height == 0 {
-		return b.save(dst, image, options)
-	}
-
-	factor := scalingFactor(srcWidth, srcHeight, options.Width, options.Height)
-	if factor >= 1 && !options.Upscale {
-		return b.save(dst, image, options)
-	}
-
 	width, height := size(srcWidth, srcHeight, options.Width, options.Height)
-	if width == srcWidth && height == srcHeight {
-		return b.save(dst, image, options)
-	}
+	factor := scalingFactor(srcWidth, srcHeight, options.Width, options.Height)
 
-	// A focal point: the part of that shape around it, then scaled.
-	if crop != vips.InterestingNone && options.Focal != nil {
-		box := cropBox(srcWidth, srcHeight, width, height, *options.Focal)
-		if err := image.ExtractArea(box.Min.X, box.Min.Y, box.Dx(), box.Dy()); err != nil {
+	result := image
+	switch {
+	case options.Width == 0 && options.Height == 0,
+		factor >= 1 && !options.Upscale,
+		width == srcWidth && height == srcHeight:
+		if animated {
+			all, err := vips.NewImageFromBuffer(data, &vips.LoadOptions{N: -1, FailOn: vips.FailOnError})
+			if err != nil {
+				return errors.WithStack(err)
+			}
+			defer all.Close()
+			if err := all.Autorot(nil); err != nil {
+				return errors.WithStack(err)
+			}
+			result = all
+		}
+	case manualCrop:
+		coverWidth, coverHeight := coverSize(srcWidth, srcHeight, width, height)
+		thumbnail, err := vips.NewThumbnailBuffer(data, coverWidth, &vips.ThumbnailBufferOptions{
+			Height:       coverHeight,
+			Size:         vips.SizeForce,
+			OptionString: loaderOptions,
+		})
+		if err != nil {
 			return errors.WithStack(err)
 		}
-		if err := image.ThumbnailImage(width, &vips.ThumbnailImageOptions{
-			Height:   height,
-			Size:     vips.SizeForce,
-			NoRotate: true,
-		}); err != nil {
-			return errors.WithStack(err)
+		defer thumbnail.Close()
+
+		left := cropOffset(coverWidth, width, focus.X)
+		top := cropOffset(coverHeight, height, focus.Y)
+		cropped, err := vipsCropPages(thumbnail, left, top, width, height)
+		if err != nil {
+			return err
+		}
+		if cropped != thumbnail {
+			defer cropped.Close()
+		}
+		result = cropped
+	default:
+		// SizeForce gives the exact computed dimensions but stretches instead of cropping.
+		thumbnailSize := vips.SizeForce
+		crop := vips.InterestingNone
+		if mode == modeThumbnail {
+			thumbnailSize = vips.SizeBoth
+			crop = vipsInteresting(options.Gravity)
 		}
 
-		return b.save(dst, image, options)
+		thumbnail, err := vips.NewThumbnailBuffer(data, width, &vips.ThumbnailBufferOptions{
+			Height: height,
+			Size:   thumbnailSize,
+			Crop:   crop,
+			// thumbnail_buffer does not forward fail_on to the loader, truncated images
+			// would be rendered grey instead of failing like GoImage.
+			OptionString: loaderOptions,
+		})
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		defer thumbnail.Close()
+		result = thumbnail
 	}
 
-	// SizeForce gives the exact computed dimensions but stretches instead of cropping.
-	thumbnailSize := vips.SizeForce
-	if crop != vips.InterestingNone {
-		thumbnailSize = vips.SizeBoth
+	if extend {
+		if err := vipsExtend(result, options); err != nil {
+			return err
+		}
 	}
 
-	thumbnail, err := vips.NewThumbnailBuffer(data, width, &vips.ThumbnailBufferOptions{
-		Height: height,
-		Size:   thumbnailSize,
-		Crop:   crop,
-		// thumbnail_buffer does not forward fail_on to the loader, truncated images
-		// would be rendered grey instead of failing like GoImage.
-		OptionString: "fail_on=error",
-	})
+	return b.save(dst, result, options)
+}
+
+// vipsCropPages extracts the same area of every frame of an animated image.
+func vipsCropPages(image *vips.Image, left, top, width, height int) (*vips.Image, error) {
+	pageHeight := image.PageHeight()
+	if pageHeight <= 0 || pageHeight >= image.Height() {
+		return image, errors.WithStack(image.ExtractArea(left, top, width, height))
+	}
+
+	pages := image.Height() / pageHeight
+	frames := make([]*vips.Image, 0, pages)
+	defer func() {
+		for _, frame := range frames {
+			frame.Close()
+		}
+	}()
+	for i := range pages {
+		frame, err := image.Copy(nil)
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
+		frames = append(frames, frame)
+		if err := frame.ExtractArea(left, i*pageHeight+top, width, height); err != nil {
+			return nil, errors.WithStack(err)
+		}
+	}
+
+	joined, err := vips.NewArrayjoin(frames, &vips.ArrayjoinOptions{Across: 1})
 	if err != nil {
-		return errors.WithStack(err)
+		return nil, errors.WithStack(err)
 	}
-	defer thumbnail.Close()
+	if err := joined.SetPageHeight(height); err != nil {
+		joined.Close()
+		return nil, errors.WithStack(err)
+	}
+	return joined, nil
+}
 
-	return b.save(dst, thumbnail, options)
+func vipsInteresting(gravity string) vips.Interesting {
+	switch gravity {
+	case constants.GravitySmart:
+		return vips.InterestingAttention
+	case constants.GravityEntropy:
+		return vips.InterestingEntropy
+	default:
+		return vips.InterestingCentre
+	}
+}
+
+// vipsIsAnimated reports whether the image has several frames which the output format can keep.
+func vipsIsAnimated(image *vips.Image, format imagefile.Format) bool {
+	source := image.Format()
+	return image.Pages() > 1 &&
+		(source == vips.ImageTypeGif || source == vips.ImageTypeWebp) &&
+		(format == imagefile.GIF || format == imagefile.WEBP)
+}
+
+// vipsExtend pads the image to options.Width x options.Height with the background color.
+func vipsExtend(image *vips.Image, options *Options) error {
+	if image.Width() == options.Width && image.Height() == options.Height {
+		return nil
+	}
+
+	bg, err := options.background()
+	if err != nil {
+		return err
+	}
+
+	// the background is expressed in 8 bits sRGB, CMYK, grey or 16 bits images are converted first
+	if image.Interpretation() != vips.InterpretationSrgb {
+		if err := image.Colourspace(vips.InterpretationSrgb, nil); err != nil {
+			return errors.WithStack(err)
+		}
+	}
+	if bg.A < 255 && !image.HasAlpha() {
+		if err := image.Addalpha(); err != nil {
+			return errors.WithStack(err)
+		}
+	}
+
+	background := []float64{float64(bg.R), float64(bg.G), float64(bg.B)}
+	if image.HasAlpha() {
+		background = append(background, float64(bg.A))
+	}
+
+	placement := options.placement()
+	left := padOffset(image.Width(), options.Width, placement.X)
+	top := padOffset(image.Height(), options.Height, placement.Y)
+
+	return errors.WithStack(image.Embed(left, top, options.Width, options.Height, &vips.EmbedOptions{
+		Extend:     vips.ExtendBackground,
+		Background: background,
+	}))
 }
 
 func (b *Vips) transform(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options, trans func(*vips.Image) error) error {
@@ -295,6 +450,15 @@ func (b *Vips) save(dst io.Writer, image *vips.Image, options *Options) error {
 			Q:    options.Quality,
 			Keep: vips.KeepNone,
 		})
+	case imagefile.GIF:
+		buf, err = image.GifsaveBuffer(&vips.GifsaveBufferOptions{
+			Keep: vips.KeepNone,
+		})
+	case imagefile.JXL:
+		buf, err = image.JxlsaveBuffer(&vips.JxlsaveBufferOptions{
+			Q:    options.Quality,
+			Keep: vips.KeepNone,
+		})
 	case imagefile.AVIF:
 		buf, err = image.HeifsaveBuffer(&vips.HeifsaveBufferOptions{
 			Q:           options.Quality,
@@ -316,7 +480,45 @@ func (b *Vips) save(dst io.Writer, image *vips.Image, options *Options) error {
 }
 
 func vipsCanSave(format imagefile.Format) bool {
-	return format == imagefile.JPEG || format == imagefile.PNG || format == imagefile.WEBP || format == imagefile.AVIF
+	switch format {
+	case imagefile.JPEG, imagefile.PNG, imagefile.WEBP, imagefile.AVIF, imagefile.GIF:
+		return true
+	case imagefile.JXL:
+		return vipsFormatAllowed("jxl")
+	}
+	return false
+}
+
+// ImageInfo describes a source image.
+type ImageInfo struct {
+	Format string
+	Height int
+	Pages  int
+	Width  int
+}
+
+// Probe reads the header of an image with libvips,
+// for the formats Go cannot decode and the number of frames of animations.
+func Probe(data []byte) (ImageInfo, error) {
+	startVips(0, nil)
+
+	// vipsgen panics on an empty buffer.
+	if len(data) == 0 {
+		return ImageInfo{}, errors.New("empty image")
+	}
+
+	image, err := vips.NewImageFromBuffer(data, &vips.LoadOptions{FailOn: vips.FailOnError})
+	if err != nil {
+		return ImageInfo{}, errors.WithStack(err)
+	}
+	defer image.Close()
+
+	return ImageInfo{
+		Format: string(image.Format()),
+		Height: image.Height(),
+		Pages:  image.Pages(),
+		Width:  image.Width(),
+	}, nil
 }
 
 // resizeSize computes the dimensions like imaging.Resize: a zero dimension preserves the aspect ratio.

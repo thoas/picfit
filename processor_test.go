@@ -238,7 +238,7 @@ func TestDeleteHandler(t *testing.T) {
 	assert.Nil(t, err)
 
 	// copy 5 images to src storage
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		fn := fmt.Sprintf("image%d.jpg", i+1)
 		filepath := filepath.Join(tmpSrcStorage, fn)
 		err = os.WriteFile(filepath, img, 0644)
@@ -281,7 +281,7 @@ func TestDeleteHandler(t *testing.T) {
 		assert.Nil(t, err)
 
 		// generate 5 resized image1.jpg
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			// use "get" instead of "display" here to force synchronized behaviour
 			url := fmt.Sprintf("http://www.example.com/get/resize/100x%d/image1.jpg", 100+i*10)
 			req, err := http.NewRequest("GET", url, nil)
@@ -295,7 +295,7 @@ func TestDeleteHandler(t *testing.T) {
 		checkDirCount(tmpDstStorage, 5, "after resize requests")
 
 		// generate 2 resized image2.jpg
-		for i := 0; i < 2; i++ {
+		for i := range 2 {
 			// use "get" instead of "display" here to force synchronized behaviour
 			url := fmt.Sprintf("http://www.example.com/get/resize/100x%d/image2.jpg", 100+i*10)
 			req, err := http.NewRequest("GET", url, nil)

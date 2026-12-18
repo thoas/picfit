@@ -3,6 +3,7 @@ package picfit_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -333,9 +334,7 @@ func BenchmarkProcessor_Backends(b *testing.B) {
 				}
 
 				params := map[string]any{"url": u, "fmt": "jpg"}
-				for k, v := range operations[op] {
-					params[k] = v
-				}
+				maps.Copy(params, operations[op])
 
 				b.ReportAllocs()
 				for b.Loop() {

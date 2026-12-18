@@ -35,7 +35,8 @@ type FetchPolicy struct {
 }
 
 // NewFetchPolicy builds a policy. hosts is the optional allow list; an empty
-// list does not restrict hosts. Entries are hostnames or IP addresses.
+// list does not restrict hosts. Entries are hostnames or IP addresses,
+// "*.example.com" allows every subdomain of example.com.
 // Schemes, paths, ports, and a trailing dot are ignored. Matching is
 // case-insensitive.
 func NewFetchPolicy(blockPrivateNetworks bool, hosts []string) FetchPolicy {
@@ -97,8 +98,18 @@ func (p FetchPolicy) hostAllowed(host string) bool {
 	if len(p.allowed) == 0 {
 		return true
 	}
-	_, ok := p.allowed[normalizeHost(host)]
-	return ok
+	host = normalizeHost(host)
+	if _, ok := p.allowed[host]; ok {
+		return true
+	}
+	// "*.example.com" allows the subdomains of example.com, not example.com itself
+	for i := strings.IndexByte(host, '.'); i > 0; i = strings.IndexByte(host, '.') {
+		host = host[i+1:]
+		if _, ok := p.allowed["*."+host]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeHost(host string) string {

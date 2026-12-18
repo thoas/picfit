@@ -38,6 +38,37 @@ var StickPositions = []string{
 	TopRight,
 }
 
+// Gravities pick the part of the image kept by a crop, or where an image is placed by extend.
+const (
+	GravityCenter    = "center"
+	GravityNorth     = "north"
+	GravitySouth     = "south"
+	GravityEast      = "east"
+	GravityWest      = "west"
+	GravityNorthEast = "northeast"
+	GravityNorthWest = "northwest"
+	GravitySouthEast = "southeast"
+	GravitySouthWest = "southwest"
+	// GravitySmart keeps the most interesting area, as detected by libvips.
+	GravitySmart = "smart"
+	// GravityEntropy keeps the area with the most details, as detected by libvips.
+	GravityEntropy = "entropy"
+)
+
+var Gravities = []string{
+	GravityCenter,
+	GravityNorth,
+	GravitySouth,
+	GravityEast,
+	GravityWest,
+	GravityNorthEast,
+	GravityNorthWest,
+	GravitySouthEast,
+	GravitySouthWest,
+	GravitySmart,
+	GravityEntropy,
+}
+
 const FilterBlur = "blur"
 
 var Filters = []string{

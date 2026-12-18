@@ -49,11 +49,15 @@ func RestrictSizes(sizes []config.AllowedSize) gin.HandlerFunc {
 		var h int
 		var err error
 
-		if w, err = strconv.Atoi(params["w"].(string)); err != nil {
+		// a size is restricted only when both dimensions are given
+		width, _ := params["w"].(string)
+		height, _ := params["h"].(string)
+
+		if w, err = strconv.Atoi(width); err != nil {
 			return
 		}
 
-		if h, err = strconv.Atoi(params["h"].(string)); err != nil {
+		if h, err = strconv.Atoi(height); err != nil {
 			return
 		}
 

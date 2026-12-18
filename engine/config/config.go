@@ -11,6 +11,8 @@ type VipsBackend struct {
 	Mimetypes []string
 	// Concurrency is the number of libvips worker threads per image, 0 uses the libvips default.
 	Concurrency int
+	// UntrustedFormats enables formats libvips does not consider safe for untrusted input: svg, jxl.
+	UntrustedFormats []string `mapstructure:"untrusted_formats"`
 }
 
 type Backend struct {
@@ -26,6 +28,9 @@ type CommandBackend struct {
 
 // Config is the engine config
 type Config struct {
+	// AutoFormats are the formats served, by order of preference, to the clients
+	// which accept them (Accept header) when the request has no fmt parameter.
+	AutoFormats     []string  `mapstructure:"auto_formats"`
 	Backends        *Backends `mapstructure:"backends"`
 	DefaultFormat   string    `mapstructure:"default_format"`
 	Format          string    `mapstructure:"format"`

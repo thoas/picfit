@@ -3,10 +3,12 @@ package picfit
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/mholt/binding"
 	"github.com/pkg/errors"
 	"github.com/ulule/gostorages"
 
@@ -22,6 +24,7 @@ const (
 	defaultHeight  = 0
 	defaultUpscale = true
 	defaultWidth   = 0
+	maxDPR         = 5
 )
 
 var formats = map[string]image.Format{
@@ -30,6 +33,7 @@ var formats = map[string]image.Format{
 	"gif":  image.GIF,
 	"jpeg": image.JPEG,
 	"jpg":  image.JPEG,
+	"jxl":  image.JXL,
 	"png":  image.PNG,
 	"tiff": image.TIFF,
 	"webp": image.WEBP,
@@ -60,7 +64,8 @@ func (p *Processor) NewParameters(ctx context.Context, input *image.ImageFile, q
 		format = input.Format()
 	}
 
-	if format == "" {
+	// sources picfit cannot write back (svg, heic, tiff...) use the default format
+	if _, ok := engine.ContentTypes[format]; !ok {
 		format = p.engine.DefaultFormat
 	}
 
@@ -133,7 +138,7 @@ func (p *Processor) NewParameters(ctx context.Context, input *image.ImageFile, q
 func (p Processor) NewEngineOperationFromQuery(ctx context.Context, op string) (*engine.EngineOperation, error) {
 	params := make(map[string]any)
 	var imagePaths []string
-	for _, p := range strings.Split(op, " ") {
+	for p := range strings.SplitSeq(op, " ") {
 		l := strings.Split(p, ":")
 		if len(l) > 1 {
 			if l[0] == "path" {
@@ -241,7 +246,7 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 	if f, ok := qs[constants.FocalParamName].(string); ok {
 		focal, err = backend.ParseFocal(f)
 		if err != nil {
-			return nil, err
+			return nil, invalidParameter(constants.FocalParamName, err.Error())
 		}
 	}
 
@@ -250,16 +255,62 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 		return nil, fmt.Errorf("parameter \"filter\" has wrong value. Available values are: %v", constants.Filters)
 	}
 
+	gravity, ok := qs["gravity"].(string)
+	if ok && !slices.Contains(constants.Gravities, gravity) {
+		return nil, invalidParameter("gravity", fmt.Sprintf("available values are: %v", constants.Gravities))
+	}
+
+	var extend bool
+	if e, ok := qs["extend"].(string); ok {
+		extend, err = strconv.ParseBool(e)
+		if err != nil {
+			return nil, invalidParameter("extend", "should be a boolean")
+		}
+	}
+
+	background, ok := qs["bg"].(string)
+	if ok {
+		if _, err := backend.ParseColor(background); err != nil {
+			return nil, invalidParameter("bg", err.Error())
+		}
+	}
+
+	if d, ok := qs["dpr"].(string); ok {
+		dpr, err := parseDPR(d)
+		if err != nil {
+			return nil, err
+		}
+		width = int(math.Round(float64(width) * dpr))
+		height = int(math.Round(float64(height) * dpr))
+	}
+
 	return &backend.Options{
-		Color:    color,
-		Degree:   degree,
-		Filter:   filter,
-		Focal:    focal,
-		Height:   height,
-		Position: position,
-		Quality:  quality,
-		Stick:    stick,
-		Upscale:  upscale,
-		Width:    width,
+		Background: background,
+		Color:      color,
+		Degree:     degree,
+		Extend:     extend,
+		Filter:     filter,
+		Focal:      focal,
+		Gravity:    gravity,
+		Height:     height,
+		Position:   position,
+		Quality:    quality,
+		Stick:      stick,
+		Upscale:    upscale,
+		Width:      width,
 	}, nil
+}
+
+// parseDPR parses the device pixel ratio which multiplies the requested dimensions.
+func parseDPR(value string) (float64, error) {
+	dpr, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(dpr) || dpr <= 0 || dpr > maxDPR {
+		return 0, invalidParameter("dpr", fmt.Sprintf("should be a number greater than 0 and lower or equal to %d", maxDPR))
+	}
+	return dpr, nil
+}
+
+// invalidParameter is answered with a 400 Bad Request.
+func invalidParameter(name, message string) error {
+	return binding.Errors{binding.NewError([]string{name}, "invalid parameter", message)}
 }

@@ -224,7 +224,7 @@ func TestVipsNotImplementedKeepsStream(t *testing.T) {
 		data []byte
 		opts Options
 	}{
-		{"gif output", vipsBackend.Resize, readFixture(t, "giphy.gif"), Options{Width: 100, Format: imagefile.GIF}},
+		{"bmp output", vipsBackend.Resize, readFixture(t, "giphy.gif"), Options{Width: 100, Format: imagefile.BMP}},
 		{"unknown filter", vipsBackend.Effect, readFixture(t, "schwarzy.jpg"), Options{Filter: "sepia", Format: imagefile.JPEG}},
 		{"flat gif output", vipsBackend.Flat, readFixture(t, "giphy.gif"), Options{Position: "10.10.50.50", Format: imagefile.GIF}},
 		{"bmp source", vipsBackend.Resize, bmpData.Bytes(), Options{Width: 5, Format: imagefile.JPEG}},
