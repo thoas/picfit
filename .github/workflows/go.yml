@@ -10,7 +10,7 @@ jobs:
   container-job:
     runs-on: ubuntu-latest
     # libvips >= 8.16 is required, ubuntu-latest ships an older one
-    container: golang:1.25-trixie
+    container: golang:1.27-trixie
 
     services:
       redis:
@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install libvips
-        run: apt-get update && apt-get install -y --no-install-recommends libvips-dev libheif-plugin-aomenc libheif-plugin-dav1d
+        run: apt-get update && apt-get install -y --no-install-recommends libvips-dev libheif-plugin-aomenc libheif-plugin-dav1d libheif-plugin-libde265
 
       - name: Build
         run: make build

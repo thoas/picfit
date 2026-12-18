@@ -3,6 +3,10 @@ Dockerfile.*
 LICENSE
 .travis.yml
 .gitignore
+.github
 bin
 tmp
 bench
+docs
+tests
+*_test.go

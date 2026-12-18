@@ -47,7 +47,7 @@ format:
 	@(go vet ./...)
 
 build-static:
-	@(echo "-> Creating statically linked binary...")
+	@(echo "-> Creating release binary...")
 	mkdir -p $(BIN_DIR)
 	go build -ldflags "\
 		-X github.com/thoas/picfit/constants.Version=$(version) \
@@ -55,7 +55,8 @@ build-static:
 		-X github.com/thoas/picfit/constants.Revision=$(commit) \
 		-X 'github.com/thoas/picfit/constants.BuildTime=$(now)' \
 		-X 'github.com/thoas/picfit/constants.LatestCommitMessage=$(commitMessage)' \
-		-X 'github.com/thoas/picfit/constants.Compiler=$(compiler)'" -a -installsuffix cgo -o $(BIN_DIR)/picfit ./cmd/picfit/main.go
+		-X 'github.com/thoas/picfit/constants.Compiler=$(compiler)' \
+		-s -w" -trimpath -o $(BIN_DIR)/picfit ./cmd/picfit/main.go
 
 docker-build-static:
 	make build-static
