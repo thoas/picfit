@@ -23,4 +23,10 @@ var (
 
 	// ErrFileMaxDimensions is an error when file max dimensions is reached
 	ErrFileMaxDimensions = fmt.Errorf("Maximum of dimensions exceeded")
+
+	// ErrFileMaxSize is an error when the source file is too large
+	ErrFileMaxSize = errors.New("Maximum source file size exceeded")
+
+	// ErrFileMaxFrames is an error when an animated source has too many frames
+	ErrFileMaxFrames = errors.New("Maximum of animation frames exceeded")
 )

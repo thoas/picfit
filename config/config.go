@@ -48,6 +48,12 @@ type Options struct {
 	MaxProcessorConcurrentOperations []engine.Operation `mapstructure:"max_processor_concurrent_operations"`
 	MaxImageDimensions               *AllowedSize       `mapstructure:"max_image_dimensions"`
 	MaxImagePixels                   int64              `mapstructure:"max_image_pixels"`
+	// MaxSourceFileSize is the maximum size in bytes of a source image, 0 for no limit.
+	MaxSourceFileSize int64 `mapstructure:"max_source_file_size"`
+	// MaxAnimationFrames is the maximum number of frames of an animated source, 0 for no limit.
+	MaxAnimationFrames int `mapstructure:"max_animation_frames"`
+	// SourceTimeout is the timeout in seconds to download a source from its url, 10 by default.
+	SourceTimeout int `mapstructure:"source_timeout"`
 }
 
 // Sentry is a struct to configure sentry using a dsn

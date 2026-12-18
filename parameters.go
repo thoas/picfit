@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mholt/binding"
 	"github.com/pkg/errors"
 	"github.com/ulule/gostorages"
 
@@ -248,7 +249,7 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 
 	gravity, ok := qs["gravity"].(string)
 	if ok && !slices.Contains(constants.Gravities, gravity) {
-		return nil, fmt.Errorf("parameter \"gravity\" has wrong value. Available values are: %v", constants.Gravities)
+		return nil, invalidParameter("gravity", fmt.Sprintf("available values are: %v", constants.Gravities))
 	}
 
 	var focus *backend.Focus
@@ -263,14 +264,14 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 	if e, ok := qs["extend"].(string); ok {
 		extend, err = strconv.ParseBool(e)
 		if err != nil {
-			return nil, fmt.Errorf("parameter \"extend\" should be a boolean: %w", err)
+			return nil, invalidParameter("extend", "should be a boolean")
 		}
 	}
 
 	background, ok := qs["bg"].(string)
 	if ok {
 		if _, err := backend.ParseColor(background); err != nil {
-			return nil, fmt.Errorf("parameter \"bg\": %w", err)
+			return nil, invalidParameter("bg", err.Error())
 		}
 	}
 
@@ -304,13 +305,13 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 func parseFocus(value string) (*backend.Focus, error) {
 	parts := strings.Split(value, ",")
 	if len(parts) != 2 {
-		return nil, fmt.Errorf("parameter \"fp\" should be x,y with values between 0 and 1")
+		return nil, invalidParameter("fp", "should be x,y with values between 0 and 1")
 	}
 	var coords [2]float64
 	for i := range parts {
 		v, err := strconv.ParseFloat(strings.TrimSpace(parts[i]), 64)
 		if err != nil || math.IsNaN(v) || v < 0 || v > 1 {
-			return nil, fmt.Errorf("parameter \"fp\" should be x,y with values between 0 and 1")
+			return nil, invalidParameter("fp", "should be x,y with values between 0 and 1")
 		}
 		coords[i] = v
 	}
@@ -321,7 +322,12 @@ func parseFocus(value string) (*backend.Focus, error) {
 func parseDPR(value string) (float64, error) {
 	dpr, err := strconv.ParseFloat(value, 64)
 	if err != nil || math.IsNaN(dpr) || dpr <= 0 || dpr > maxDPR {
-		return 0, fmt.Errorf("parameter \"dpr\" should be a number greater than 0 and lower or equal to %d", maxDPR)
+		return 0, invalidParameter("dpr", fmt.Sprintf("should be a number greater than 0 and lower or equal to %d", maxDPR))
 	}
 	return dpr, nil
+}
+
+// invalidParameter is answered with a 400 Bad Request.
+func invalidParameter(name, message string) error {
+	return binding.Errors{binding.NewError([]string{name}, "invalid parameter", message)}
 }

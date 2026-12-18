@@ -11,6 +11,8 @@ type VipsBackend struct {
 	Mimetypes []string
 	// Concurrency is the number of libvips worker threads per image, 0 uses the libvips default.
 	Concurrency int
+	// UntrustedFormats enables formats libvips does not consider safe for untrusted input: svg, jxl.
+	UntrustedFormats []string `mapstructure:"untrusted_formats"`
 }
 
 type Backend struct {

@@ -284,3 +284,27 @@ func nat64(v4 netip.Addr) netip.Addr {
 	copy(b[12:], raw[:])
 	return netip.AddrFrom16(b)
 }
+
+func TestAllowlistWildcard(t *testing.T) {
+	p := NewFetchPolicy(false, []string{"*.example.com"})
+
+	for _, raw := range []string{
+		"https://cdn.example.com/a.png",
+		"https://a.b.example.com/a.png",
+		"https://CDN.EXAMPLE.COM./a.png",
+	} {
+		if err := p.ValidateURL(mustPolicyURL(t, raw)); err != nil {
+			t.Fatalf("allowed %s: %v", raw, err)
+		}
+	}
+
+	for _, raw := range []string{
+		"https://example.com/a.png",
+		"https://evilexample.com/a.png",
+		"https://example.com.evil.org/a.png",
+	} {
+		if err := p.ValidateURL(mustPolicyURL(t, raw)); err == nil {
+			t.Fatalf("denied %s was allowed", raw)
+		}
+	}
+}

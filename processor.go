@@ -24,6 +24,7 @@ import (
 	"github.com/thoas/picfit/config"
 	"github.com/thoas/picfit/constants"
 	"github.com/thoas/picfit/engine"
+	"github.com/thoas/picfit/engine/backend"
 	"github.com/thoas/picfit/failure"
 	"github.com/thoas/picfit/hash"
 	httppkg "github.com/thoas/picfit/http"
@@ -47,6 +48,9 @@ type Processor struct {
 	semaphore           chan struct{}
 	maxImageDimensions  *config.AllowedSize
 	maxImagePixels      int64
+
+	maxSourceFileSize  int64
+	maxAnimationFrames int
 
 	urlPolicy httppkg.FetchPolicy
 	urlClient *httppkg.Client
@@ -362,7 +366,19 @@ func (p *Processor) processImage(c *gin.Context, storeKey string, async bool) (*
 	}
 	endtime := time.Now()
 
+	if err := p.checkSourceFileSize(file); err != nil {
+		return nil, err
+	}
+
 	sourceconfig, sourceformat, err := decodeConfig(file)
+	if err != nil && p.hasImageLimits() {
+		// Go cannot read the header of heic, jxl or svg sources, libvips can
+		var info backend.ImageInfo
+		if info, err = probe(file); err == nil {
+			sourceconfig = imagepkg.Config{Width: info.Width, Height: info.Height}
+			sourceformat = info.Format
+		}
+	}
 	if err != nil {
 		// the dimensions of an unreadable header cannot be checked
 		if p.hasImageLimits() {
@@ -371,6 +387,9 @@ func (p *Processor) processImage(c *gin.Context, storeKey string, async bool) (*
 		sourceformat = "unknown"
 	}
 	if err := p.checkImageMaxDimension(sourceconfig); err != nil {
+		return nil, err
+	}
+	if err := p.checkAnimationFrames(file, sourceformat); err != nil {
 		return nil, err
 	}
 
@@ -544,6 +563,52 @@ func decodeConfig(file *image.ImageFile) (imagepkg.Config, string, error) {
 	imageconfig, format, err := imagepkg.DecodeConfig(io.TeeReader(stream, &header))
 	file.Stream = readCloser{Reader: io.MultiReader(&header, stream), Closer: stream}
 	return imageconfig, format, err
+}
+
+// checkSourceFileSize reads the source in memory, up to the maximum size.
+func (p *Processor) checkSourceFileSize(file *image.ImageFile) error {
+	if p.maxSourceFileSize <= 0 || file.Stream == nil {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(file.Stream, p.maxSourceFileSize+1))
+	file.Stream.Close()
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	if int64(len(data)) > p.maxSourceFileSize {
+		return binding.Errors{binding.NewError([]string{"size"}, failure.ErrFileMaxSize.Error(), fmt.Sprintf("max source file size is %d bytes", p.maxSourceFileSize))}
+	}
+	file.Stream = io.NopCloser(bytes.NewReader(data))
+	return nil
+}
+
+// checkAnimationFrames counts the frames of gif and webp sources with libvips.
+func (p *Processor) checkAnimationFrames(file *image.ImageFile, format string) error {
+	if p.maxAnimationFrames <= 0 || (format != "gif" && format != "webp") {
+		return nil
+	}
+	info, err := probe(file)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	if info.Pages > p.maxAnimationFrames {
+		return binding.Errors{binding.NewError([]string{"frames"}, failure.ErrFileMaxFrames.Error(), fmt.Sprintf("max animation frames is %d, image has %d", p.maxAnimationFrames, info.Pages))}
+	}
+	return nil
+}
+
+// probe reads the source in memory and its header with libvips.
+func probe(file *image.ImageFile) (backend.ImageInfo, error) {
+	if file.Stream == nil {
+		return backend.ImageInfo{}, errors.New("image has no stream")
+	}
+	data, err := io.ReadAll(file.Stream)
+	file.Stream.Close()
+	file.Stream = io.NopCloser(bytes.NewReader(data))
+	if err != nil {
+		return backend.ImageInfo{}, errors.WithStack(err)
+	}
+	return backend.Probe(data)
 }
 
 func (p *Processor) hasImageLimits() bool {

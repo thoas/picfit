@@ -64,8 +64,12 @@ func New(cfg config.Config, logger *slog.Logger) *Engine {
 			})
 		}
 		if cfg.Backends.Vips != nil {
+			vipsBackend := backend.NewVips(cfg.Backends.Vips.Concurrency, logger)
+			if err := backend.AllowVipsFormats(cfg.Backends.Vips.UntrustedFormats); err != nil {
+				logger.Error("vips formats not enabled", slog.Any("error", err))
+			}
 			b = append(b, &backendWrapper{
-				backend:   backend.NewVips(cfg.Backends.Vips.Concurrency, logger),
+				backend:   vipsBackend,
 				mimetypes: cfg.Backends.Vips.Mimetypes,
 				weight:    cfg.Backends.Vips.Weight,
 			})
@@ -81,8 +85,14 @@ func New(cfg config.Config, logger *slog.Logger) *Engine {
 		quality = cfg.Quality
 	}
 
+	// an engine section in the config file replaces the default config
+	defaultFormat := config.DefaultFormat
+	if cfg.DefaultFormat != "" {
+		defaultFormat = cfg.DefaultFormat
+	}
+
 	return &Engine{
-		DefaultFormat:  cfg.DefaultFormat,
+		DefaultFormat:  defaultFormat,
 		DefaultQuality: quality,
 		Format:         cfg.Format,
 		backends:       b,

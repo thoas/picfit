@@ -174,8 +174,10 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 	focus, manualCrop := options.focus()
 	manualCrop = manualCrop && mode == modeThumbnail
 	extend := options.Extend && mode == modeFit && options.Width > 0 && options.Height > 0
-	// animations are kept when libvips thumbnail does all the work, the other cases use the first frame
-	animated := vipsIsAnimated(image, options.Format) && !manualCrop && !extend
+	// detections and extend work on the first frame only
+	animated := vipsIsAnimated(image, options.Format) && !extend && !(mode == modeThumbnail && options.detected())
+	// libvips thumbnail drops the frames when it crops, they are cropped one by one instead
+	manualCrop = manualCrop || (animated && mode == modeThumbnail)
 
 	loaderOptions := "fail_on=error"
 	if animated {
@@ -221,10 +223,14 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 
 		left := cropOffset(coverWidth, width, focus.X)
 		top := cropOffset(coverHeight, height, focus.Y)
-		if err := thumbnail.ExtractArea(left, top, width, height); err != nil {
-			return errors.WithStack(err)
+		cropped, err := vipsCropPages(thumbnail, left, top, width, height)
+		if err != nil {
+			return err
 		}
-		result = thumbnail
+		if cropped != thumbnail {
+			defer cropped.Close()
+		}
+		result = cropped
 	default:
 		// SizeForce gives the exact computed dimensions but stretches instead of cropping.
 		thumbnailSize := vips.SizeForce
@@ -256,6 +262,42 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 	}
 
 	return b.save(dst, result, options)
+}
+
+// vipsCropPages extracts the same area of every frame of an animated image.
+func vipsCropPages(image *vips.Image, left, top, width, height int) (*vips.Image, error) {
+	pageHeight := image.PageHeight()
+	if pageHeight <= 0 || pageHeight >= image.Height() {
+		return image, errors.WithStack(image.ExtractArea(left, top, width, height))
+	}
+
+	pages := image.Height() / pageHeight
+	frames := make([]*vips.Image, 0, pages)
+	defer func() {
+		for _, frame := range frames {
+			frame.Close()
+		}
+	}()
+	for i := range pages {
+		frame, err := image.Copy(nil)
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
+		frames = append(frames, frame)
+		if err := frame.ExtractArea(left, i*pageHeight+top, width, height); err != nil {
+			return nil, errors.WithStack(err)
+		}
+	}
+
+	joined, err := vips.NewArrayjoin(frames, &vips.ArrayjoinOptions{Across: 1})
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if err := joined.SetPageHeight(height); err != nil {
+		joined.Close()
+		return nil, errors.WithStack(err)
+	}
+	return joined, nil
 }
 
 func vipsInteresting(gravity string) vips.Interesting {
@@ -437,8 +479,10 @@ func (b *Vips) save(dst io.Writer, image *vips.Image, options *Options) error {
 
 func vipsCanSave(format imagefile.Format) bool {
 	switch format {
-	case imagefile.JPEG, imagefile.PNG, imagefile.WEBP, imagefile.AVIF, imagefile.GIF, imagefile.JXL:
+	case imagefile.JPEG, imagefile.PNG, imagefile.WEBP, imagefile.AVIF, imagefile.GIF:
 		return true
+	case imagefile.JXL:
+		return vipsFormatAllowed("jxl")
 	}
 	return false
 }
