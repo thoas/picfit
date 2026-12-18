@@ -139,6 +139,10 @@ func load(content string, isPath bool) (*Config, error) {
 		return nil, err
 	}
 
+	if err = fromEnv(config); err != nil {
+		return nil, err
+	}
+
 	if config.Options.FreeMemoryInterval == 0 {
 		config.Options.FreeMemoryInterval = 10
 	}
@@ -150,12 +154,17 @@ func load(content string, isPath bool) (*Config, error) {
 	return config, nil
 }
 
-// Load creates a Config struct from a config file path
+// Load creates a Config struct from a config file path, and the
+// environment variables (see fromEnv). Without a path, from those alone.
 func Load(path string) (*Config, error) {
+	if path == "" {
+		return load("{}", false)
+	}
 	return load(path, true)
 }
 
-// LoadFromContent creates a Config struct from a config content
+// LoadFromContent creates a Config struct from a config content, and the
+// environment variables (see fromEnv)
 func LoadFromContent(content string) (*Config, error) {
 	return load(content, false)
 }
