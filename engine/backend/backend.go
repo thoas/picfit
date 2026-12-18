@@ -14,9 +14,11 @@ var MethodNotImplementedError = errors.New("Not implemented")
 
 // Options is the engine options
 type Options struct {
-	Color    string
-	Degree   int
-	Filter   string
+	Color  string
+	Degree int
+	Filter string
+	// Focal is the point a thumbnail keeps in view when it crops, nil: its center.
+	Focal    *Focal
 	Format   image.Format
 	Height   int
 	Images   []image.ImageFile

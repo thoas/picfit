@@ -74,8 +74,8 @@ func (b *Gifsicle) Thumbnail(ctx context.Context, dst io.Writer, imgfile *image.
 	}
 
 	bounds := img.Bounds()
-	left, top, cropw, croph := computecrop(bounds.Dx(), bounds.Dy(), opts.Width, opts.Height)
-	cropOption := fmt.Sprintf("%d,%d+%dx%d", left, top, cropw, croph)
+	box := cropBox(bounds.Dx(), bounds.Dy(), opts.Width, opts.Height, focalOf(opts))
+	cropOption := fmt.Sprintf("%d,%d+%dx%d", box.Min.X, box.Min.Y, box.Dx(), box.Dy())
 	resizeOption := fmt.Sprintf("%dx%d", opts.Width, opts.Height)
 
 	cmd := exec.CommandContext(ctx, b.Path,
@@ -120,28 +120,4 @@ func (b *Gifsicle) Flat(ctx context.Context, dst io.Writer, img *image.ImageFile
 // Flip implements Backend.
 func (b *Gifsicle) Flip(ctx context.Context, dst io.Writer, img *image.ImageFile, options *Options) error {
 	return MethodNotImplementedError
-}
-
-func computecrop(srcw, srch, destw, desth int) (left, top, cropw, croph int) {
-	srcratio := float64(srcw) / float64(srch)
-	destratio := float64(destw) / float64(desth)
-
-	if srcratio > destratio {
-		cropw = int((destratio * float64(srch)) + 0.5)
-		croph = srch
-	} else {
-		croph = int((float64(srcw) / destratio) + 0.5)
-		cropw = srcw
-	}
-
-	left = int(float64(srcw-cropw) * 0.5)
-	if left < 0 {
-		left = 0
-	}
-
-	top = int(float64(srch-croph) * 0.5)
-	if top < 0 {
-		top = 0
-	}
-	return
 }

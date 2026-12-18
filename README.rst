@@ -384,7 +384,7 @@ Parameters to call the picfit service are:
 
 .. code-block:: html
 
-    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}"
+    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}&focal={focal}"
 
 - **path** - The filepath to load the image using your source storage
 - **operation** - The operation to perform, see Operations_
@@ -399,6 +399,7 @@ Parameters to call the picfit service are:
 - **degree** - The degree (``90``, ``180``, ``270``) to rotate the image
 - **position** - The position to flip the image
 - **filter** - The filter for the effect operation (``blur``)
+- **focal** - The point a thumbnail keeps in view when it crops, see Thumbnail_
 
 To use this service, include the service url as replacement
 for your images, for example:
@@ -472,6 +473,12 @@ crops it to the specified width and height and returns the transformed image.
 
 -  **w** - The desired width of the image
 -  **h** - The desired height of the image
+-  **focal** - The point of the image to keep in view, ``x,y`` from ``0``
+   (left, top) to ``1`` (right, bottom); its center by default
+
+The part kept is the largest one of the shape asked, as centered on the
+focal point as the image allows: ``focal=0.3,0.6`` keeps a face on the left
+of a landscape in a square thumbnail.
 
 You have to pass the ``thumbnail`` value to the ``op`` parameter
 to use this operation.
