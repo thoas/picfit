@@ -53,6 +53,13 @@ func setVipsFormatsBlocked(names []string, blocked bool) error {
 		return err
 	}
 	startVips(0, nil)
+	blockVipsOperations(names, blocked)
+	return nil
+}
+
+// blockVipsOperations does not depend on the libvips version flagging these formats untrusted,
+// startVips blocks all of them.
+func blockVipsOperations(names []string, blocked bool) {
 	for _, name := range names {
 		if blocked {
 			vipsAllowedFormats.Delete(name)
@@ -65,7 +72,6 @@ func setVipsFormatsBlocked(names []string, blocked bool) error {
 			C.free(unsafe.Pointer(cname))
 		}
 	}
-	return nil
 }
 
 func boolToGboolean(b bool) int {

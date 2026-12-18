@@ -96,6 +96,8 @@ func startVips(concurrency int, logger *slog.Logger) {
 			ConcurrencyLevel: concurrency,
 			VectorEnabled:    true,
 		})
+
+		blockVipsOperations(VipsUntrustedFormats(), true)
 	})
 }
 
