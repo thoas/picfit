@@ -159,3 +159,16 @@ func TestTransformNoBackendForOperation(t *testing.T) {
 		assert.Zero(t, dst.Len())
 	})
 }
+
+func TestQualityPerFormat(t *testing.T) {
+	e := New(config.Config{Quality: 80, JpegQuality: 90, WebpQuality: 70}, slog.Default())
+	assert.Equal(t, 90, e.Quality("jpg"))
+	assert.Equal(t, 90, e.Quality("jpeg"))
+	assert.Equal(t, 70, e.Quality("webp"))
+	assert.Equal(t, 80, e.Quality("avif"))
+	assert.Equal(t, 80, e.Quality(""))
+
+	e = New(config.Config{Quality: 80}, slog.Default())
+	assert.Equal(t, 80, e.Quality("jpg"))
+	assert.Equal(t, 80, e.Quality("webp"))
+}

@@ -98,7 +98,7 @@ func TestEveryKeyHasAVariable(t *testing.T) {
 	}
 	for _, path := range []string{
 		"allowed_headers", "debug", "port", "secret_key",
-		"engine.backends.vips.concurrency", "engine.jpeg_quality",
+		"engine.backends.vips.concurrency", "engine.jpeg_quality", "engine.avif_effort", "engine.webp_effort",
 		"kvstore.prefix", "kvstore.redis.host", "kvstore.redis-roundrobin.addrs",
 		"logger.level", "options.allowed_sizes", "options.max_processor_concurrent_operations",
 		"sentry.dsn", "sentry.tags", "shard.restonly",
@@ -130,5 +130,28 @@ func TestLoadWithoutFile(t *testing.T) {
 	}
 	if cfg.Options == nil || cfg.Options.TransformTimeout != DefaultTransformTimeout {
 		t.Fatalf("options = %#v", cfg.Options)
+	}
+}
+
+func TestLoadEffortsFromEnv(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+
+	// 0 is a valid effort, it is told apart from an unset one
+	t.Setenv("PICFIT_ENGINE_AVIF_EFFORT", "0")
+	t.Setenv("PICFIT_ENGINE_PNG_COMPRESSION", "9")
+
+	cfg, err := LoadFromContent(`{"engine": {"webp_quality": 70}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Engine.AvifEffort == nil || *cfg.Engine.AvifEffort != 0 {
+		t.Fatalf("avif_effort = %v", cfg.Engine.AvifEffort)
+	}
+	if cfg.Engine.WebpEffort != nil {
+		t.Fatalf("webp_effort = %v, want unset", *cfg.Engine.WebpEffort)
+	}
+	if cfg.Engine.PngCompression != 9 || cfg.Engine.WebpQuality != 70 {
+		t.Fatalf("engine = %#v", cfg.Engine)
 	}
 }

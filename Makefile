@@ -1,6 +1,7 @@
 ROOT_DIR := $(shell dirname $(realpath $(lastword $(MAKEFILE_LIST))))
 branch = $(shell git rev-parse --abbrev-ref HEAD)
-commitMessage = $(shell git log -1 --pretty=%B)
+# subject of the last commit, quotes removed: they would end the -ldflags string
+commitMessage = $(subst ',,$(subst ",,$(shell git log -1 --pretty=%s)))
 version = $(shell git describe --tags --always)
 commit = $(shell git log --pretty=format:'%h' -n 1)
 now = $(shell date "+%Y-%m-%d %T UTC%z")

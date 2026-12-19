@@ -91,7 +91,7 @@ func (p *Processor) NewParameters(ctx context.Context, input *image.ImageFile, q
 	op, ok := qs["op"].(string)
 	if ok {
 		operation := engine.Operation(op)
-		opts, err := p.newBackendOptionsFromParameters(operation, qs)
+		opts, err := p.newBackendOptionsFromParameters(operation, qs, format)
 		if err != nil {
 			return nil, err
 		}
@@ -111,12 +111,12 @@ func (p *Processor) NewParameters(ctx context.Context, input *image.ImageFile, q
 			operation, k := engine.Operations[ops[i]]
 			if k {
 				engineOperation.Operation = operation
-				engineOperation.Options, err = p.newBackendOptionsFromParameters(operation, qs)
+				engineOperation.Options, err = p.newBackendOptionsFromParameters(operation, qs, format)
 				if err != nil {
 					return nil, err
 				}
 			} else {
-				engineOperation, err = p.NewEngineOperationFromQuery(ctx, ops[i])
+				engineOperation, err = p.newEngineOperationFromQuery(ctx, ops[i], format)
 				if err != nil {
 					return nil, err
 				}
@@ -135,7 +135,13 @@ func (p *Processor) NewParameters(ctx context.Context, input *image.ImageFile, q
 	}, nil
 }
 
+// NewEngineOperationFromQuery returns the operation of op, such as "op:resize w:100", with the quality of engine.quality by default.
 func (p *Processor) NewEngineOperationFromQuery(ctx context.Context, op string) (*engine.EngineOperation, error) {
+	return p.newEngineOperationFromQuery(ctx, op, "")
+}
+
+// newEngineOperationFromQuery returns the operation of op, format is the output format, which sets the default quality.
+func (p *Processor) newEngineOperationFromQuery(ctx context.Context, op string, format string) (*engine.EngineOperation, error) {
 	params := make(map[string]any)
 	var imagePaths []string
 	for p := range strings.SplitSeq(op, " ") {
@@ -155,7 +161,7 @@ func (p *Processor) NewEngineOperationFromQuery(ctx context.Context, op string) 
 	}
 
 	operation := engine.Operation(op)
-	opts, err := p.newBackendOptionsFromParameters(operation, params)
+	opts, err := p.newBackendOptionsFromParameters(operation, params, format)
 	if err != nil {
 		return nil, err
 	}
@@ -178,10 +184,11 @@ func (p *Processor) NewEngineOperationFromQuery(ctx context.Context, op string) 
 	}, nil
 }
 
-func (p *Processor) newBackendOptionsFromParameters(operation engine.Operation, qs map[string]any) (*backend.Options, error) {
+// newBackendOptionsFromParameters returns the options of operation, format is the output format, which sets the default quality.
+func (p *Processor) newBackendOptionsFromParameters(operation engine.Operation, qs map[string]any, format string) (*backend.Options, error) {
 	var (
 		err     error
-		quality = p.engine.DefaultQuality
+		quality = p.engine.Quality(format)
 		upscale = defaultUpscale
 		height  = defaultHeight
 		width   = defaultWidth

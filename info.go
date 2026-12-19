@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	imagepkg "image"
-	"io"
 	"net/http"
 	"net/url"
 
@@ -58,7 +57,7 @@ func (p *Processor) Info(c *gin.Context) (*SourceInfo, error) {
 	if err := p.checkSourceFileSize(file); err != nil {
 		return nil, err
 	}
-	data, err := io.ReadAll(file.Stream)
+	data, err := image.ReadAll(file.Stream)
 	if err != nil {
 		return nil, sourceError(ctx, err)
 	}

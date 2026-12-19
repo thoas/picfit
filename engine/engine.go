@@ -23,7 +23,9 @@ type Engine struct {
 	DefaultQuality int
 	Format         string
 	backends       []*backendWrapper
+	jpegQuality    int
 	logger         *slog.Logger
+	webpQuality    int
 }
 
 type backendWrapper struct {
@@ -36,9 +38,18 @@ type backendWrapper struct {
 func New(cfg config.Config, logger *slog.Logger) *Engine {
 	var b []*backendWrapper
 
+	encoding := backend.DefaultEncoding()
+	encoding.PngCompression = cfg.PngCompression
+	if cfg.AvifEffort != nil {
+		encoding.AvifEffort = *cfg.AvifEffort
+	}
+	if cfg.WebpEffort != nil {
+		encoding.WebpEffort = *cfg.WebpEffort
+	}
+
 	if cfg.Backends == nil {
 		b = append(b, &backendWrapper{
-			backend:   &backend.GoImage{},
+			backend:   &backend.GoImage{Encoding: &encoding},
 			mimetypes: MimeTypes,
 		})
 	} else {
@@ -58,13 +69,15 @@ func New(cfg config.Config, logger *slog.Logger) *Engine {
 		}
 		if cfg.Backends.GoImage != nil {
 			b = append(b, &backendWrapper{
-				backend:   &backend.GoImage{},
+				backend:   &backend.GoImage{Encoding: &encoding},
 				mimetypes: cfg.Backends.GoImage.Mimetypes,
 				weight:    cfg.Backends.GoImage.Weight,
 			})
 		}
 		if cfg.Backends.Vips != nil {
 			vipsBackend := backend.NewVips(cfg.Backends.Vips.Concurrency, logger)
+			vipsBackend.Encoding = &encoding
+			vipsBackend.FastJpegShrink = cfg.Backends.Vips.FastJpegShrink
 			if err := backend.AllowVipsFormats(cfg.Backends.Vips.UntrustedFormats); err != nil {
 				logger.Error("vips formats not enabled", slog.Any("error", err))
 			}
@@ -96,8 +109,21 @@ func New(cfg config.Config, logger *slog.Logger) *Engine {
 		DefaultQuality: quality,
 		Format:         cfg.Format,
 		backends:       b,
+		jpegQuality:    cfg.JpegQuality,
 		logger:         logger,
+		webpQuality:    cfg.WebpQuality,
 	}
+}
+
+// Quality returns the default quality of the output format: jpeg_quality or webp_quality when set, quality otherwise.
+func (e Engine) Quality(format string) int {
+	switch {
+	case (format == "jpg" || format == "jpeg") && e.jpegQuality > 0:
+		return e.jpegQuality
+	case format == "webp" && e.webpQuality > 0:
+		return e.webpQuality
+	}
+	return e.DefaultQuality
 }
 
 func (e Engine) String() string {
@@ -168,7 +194,7 @@ func (e Engine) Transform(ctx context.Context, dst io.Writer, output *image.Imag
 		// is not last operations so we repass target to new source stream
 		if !isLast {
 			buf := target.(*bytes.Buffer)
-			source = io.NopCloser(bytes.NewReader(buf.Bytes()))
+			source = image.NewBuffered(buf.Bytes())
 		}
 	}
 

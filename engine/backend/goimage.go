@@ -45,7 +45,10 @@ var (
 	}
 )
 
-type GoImage struct{}
+type GoImage struct {
+	// Encoding are the encoder settings, nil: DefaultEncoding. Only PngCompression is used.
+	Encoding *Encoding
+}
 
 func (e *GoImage) String() string {
 	return "goimage"
@@ -99,7 +102,7 @@ func (e *GoImage) Rotate(ctx context.Context, dst io.Writer, img *imagefile.Imag
 		return fmt.Errorf("%w: rotate transformation degree=%d is not supported", ErrInvalidOptions, deg)
 	}
 
-	return encode(dst, transform(image), options.Format, options.Quality)
+	return e.encode(dst, transform(image), options.Format, options.Quality)
 }
 
 func (e *GoImage) Flip(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
@@ -115,7 +118,7 @@ func (e *GoImage) Flip(ctx context.Context, dst io.Writer, img *imagefile.ImageF
 		return fmt.Errorf("%w: flip transformation %q is not supported", ErrInvalidOptions, pos)
 	}
 
-	return encode(dst, transform(image), options.Format, options.Quality)
+	return e.encode(dst, transform(image), options.Format, options.Quality)
 }
 
 func (e *GoImage) Fit(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
@@ -155,7 +158,7 @@ func (e *GoImage) fitExtend(dst io.Writer, img *imagefile.ImageFile, options *Op
 	// like vips, fit never upscales
 	fitted := imaging.Fit(source, options.Width, options.Height, imaging.Lanczos)
 
-	return encode(dst, pad(fitted, options.Width, options.Height, bg, options.placement()), options.Format, options.Quality)
+	return e.encode(dst, pad(fitted, options.Width, options.Height, bg, options.placement()), options.Format, options.Quality)
 }
 
 // pad places the image in a width x height canvas filled with bg.
@@ -183,7 +186,7 @@ func (e *GoImage) Effect(ctx context.Context, dst io.Writer, img *imagefile.Imag
 	}
 	switch options.Filter {
 	case constants.FilterBlur:
-		return encode(dst, imaging.Blur(image, float64(sigma)), options.Format, options.Quality)
+		return e.encode(dst, imaging.Blur(image, float64(sigma)), options.Format, options.Quality)
 	}
 
 	return MethodNotImplementedError
@@ -262,10 +265,10 @@ func (e *GoImage) resize(dst io.Writer, img *imagefile.ImageFile, options *Optio
 
 func (e *GoImage) transform(dst io.Writer, img image.Image, options *Options, trans transformation) error {
 	if options.Height == 0 && options.Width == 0 {
-		return encode(dst, img, options.Format, options.Quality)
+		return e.encode(dst, img, options.Format, options.Quality)
 	}
 
-	return encode(dst, scale(img, options, trans), options.Format, options.Quality)
+	return e.encode(dst, scale(img, options, trans), options.Format, options.Quality)
 }
 
 func (e *GoImage) source(img *imagefile.ImageFile) (image.Image, error) {
@@ -278,7 +281,7 @@ func (e *GoImage) source(img *imagefile.ImageFile) (image.Image, error) {
 // handOver returns MethodNotImplementedError with a rewound stream
 // for the formats Go cannot decode (heic, jxl, svg...), so that the next backend handles them.
 func handOver(img *imagefile.ImageFile) error {
-	data, err := io.ReadAll(img.Stream)
+	data, err := imagefile.ReadAll(img.Stream)
 	if err != nil {
 		return err
 	}
@@ -322,7 +325,7 @@ func imageToPaletted(img image.Image) *image.Paletted {
 	return pm
 }
 
-func encode(w io.Writer, img image.Image, format imagefile.Format, quality int) error {
+func (e *GoImage) encode(w io.Writer, img image.Image, format imagefile.Format, quality int) error {
 	var err error
 	switch format {
 	case imagefile.JPEG:
@@ -343,7 +346,8 @@ func encode(w io.Writer, img image.Image, format imagefile.Format, quality int) 
 		}
 
 	case imagefile.PNG:
-		err = png.Encode(w, img)
+		encoder := png.Encoder{CompressionLevel: pngCompressionLevel(e.Encoding.orDefault().PngCompression)}
+		err = encoder.Encode(w, img)
 	case imagefile.GIF:
 		err = gif.Encode(w, img, &gif.Options{NumColors: 256})
 	case imagefile.TIFF:
@@ -364,4 +368,18 @@ func encode(w io.Writer, img image.Image, format imagefile.Format, quality int) 
 		err = imaging.ErrUnsupportedFormat
 	}
 	return err
+}
+
+// pngCompressionLevel converts a zlib level, 1 to 9, to the levels of image/png, 0: the default.
+func pngCompressionLevel(level int) png.CompressionLevel {
+	switch {
+	case level <= 0:
+		return png.DefaultCompression
+	case level <= 3:
+		return png.BestSpeed
+	case level <= 6:
+		return png.DefaultCompression
+	default:
+		return png.BestCompression
+	}
 }
