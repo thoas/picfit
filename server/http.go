@@ -87,6 +87,17 @@ func (s *HTTPServer) Init() error {
 		}
 	)
 
+	if s.config.Options.EnableDisplayBody {
+		// the source in the body: what a caller holding it already sends, sparing a read of
+		// the source storage
+		endpoints = append(endpoints, endpoint{
+			pattern: "display",
+			handler: failure.Handle(handlers.display),
+			method:  router.POST,
+			route:   "display",
+		})
+	}
+
 	router.GET("/healthcheck", handlers.healthcheck(time.Now().UTC()))
 
 	router.Use(middleware.NewLogger(s.processor.Logger))

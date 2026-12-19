@@ -308,6 +308,7 @@ destination storage by default, for instance a read replica).
 | Variable                                             | Setting                                       | Description                                                                 |
 | ---------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
 | `PICFIT_OPTIONS_ENABLE_UPLOAD`                       | `options.enable_upload`                       | Enables [upload](#upload-1)                                                 |
+| `PICFIT_OPTIONS_ENABLE_DISPLAY_BODY`                 | `options.enable_display_body`                 | Enables [`POST /display`](#source-in-the-body), the source in the body      |
 | `PICFIT_OPTIONS_ENABLE_DELETE`                       | `options.enable_delete`                       | Enables [deletion](#deletion)                                               |
 | `PICFIT_OPTIONS_ENABLE_CASCADE_DELETE`               | `options.enable_cascade_delete`               | Deletes the generated images with their source                              |
 | `PICFIT_OPTIONS_ENABLE_STATS`                        | `options.enable_stats`                        | Enables `/sys/stats`                                                        |
@@ -895,6 +896,26 @@ do not change for a given URL, so a CDN can keep them for long:
 Identical requests received while their image is processed share this
 processing: the source is downloaded and transformed once. The processing
 stops when no request waits for it.
+
+#### Source in the body
+
+A caller which holds the source already (it has just read it, to copy it into
+the source storage) can send it in the body of a `POST /display`, with the
+parameters of a `GET`, signed alike: picfit transforms it without reading the
+source storage nor a URL. The generated image is stored under the key of the
+same `GET`, which then finds it.
+
+```
+POST /display?path=images/a1b2&op=thumbnail&w=800&h=600&sig=…
+Content-Type: image/png
+
+<the source's bytes>
+```
+
+It is off by default (`options.enable_display_body`): anyone allowed to send
+requests may then have any image processed, so keep it to signed requests or
+to an internal network. The body is refused beyond the max source file size
+(`options.max_source_file_size`), as the sources read.
 
 ### Redirect
 
