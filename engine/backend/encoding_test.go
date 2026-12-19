@@ -37,6 +37,8 @@ func TestVipsAvifEffort(t *testing.T) {
 	defaults := encodeWith(t, nil, imagefile.AVIF)
 	require.NotEmpty(t, fastest)
 	assert.NotEqual(t, fastest, defaults)
+	// the default effort is 2
+	assert.Equal(t, encodeWith(t, &Encoding{AvifEffort: 2, WebpEffort: 4}, imagefile.AVIF), defaults)
 }
 
 func TestPngCompression(t *testing.T) {

@@ -44,7 +44,7 @@ type Config struct {
 	WebpQuality int `mapstructure:"webp_quality"`
 	// PngCompression is the zlib compression level of PNG, 1 to 9, 0: the encoder default.
 	PngCompression int `mapstructure:"png_compression"`
-	// AvifEffort is the CPU effort of the AVIF encoder, 0 (fastest) to 9, nil: 4, the libvips default.
+	// AvifEffort is the CPU effort of the AVIF encoder, 0 (fastest) to 9, nil: 2.
 	AvifEffort *int `mapstructure:"avif_effort"`
 	// WebpEffort is the CPU effort of the WebP encoder, 0 (fastest) to 6, nil: 4, the libvips default.
 	WebpEffort *int `mapstructure:"webp_effort"`

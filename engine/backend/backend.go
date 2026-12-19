@@ -66,9 +66,10 @@ type Encoding struct {
 	PngCompression int
 }
 
-// DefaultEncoding returns the libvips defaults.
+// DefaultEncoding returns the default settings: the libvips default effort for WebP,
+// a lower effort than the libvips default for AVIF, about 3 times faster for files 7% larger.
 func DefaultEncoding() Encoding {
-	return Encoding{AvifEffort: 4, WebpEffort: 4}
+	return Encoding{AvifEffort: 2, WebpEffort: 4}
 }
 
 // orDefault returns e, or the defaults when it is nil.

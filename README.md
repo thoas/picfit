@@ -286,7 +286,7 @@ destination storage by default, for instance a read replica).
 | `PICFIT_ENGINE_JPEG_QUALITY`                  | `engine.jpeg_quality`                    | JPEG quality, `engine.quality` by default                              |
 | `PICFIT_ENGINE_WEBP_QUALITY`                  | `engine.webp_quality`                    | WebP quality, `engine.quality` by default                              |
 | `PICFIT_ENGINE_PNG_COMPRESSION`               | `engine.png_compression`                 | PNG compression level, `1` to `9`, the encoder default by default      |
-| `PICFIT_ENGINE_AVIF_EFFORT`                   | `engine.avif_effort`                     | [AVIF encoder effort](#encoder-effort), `0` to `9`, `4` by default     |
+| `PICFIT_ENGINE_AVIF_EFFORT`                   | `engine.avif_effort`                     | [AVIF encoder effort](#encoder-effort), `0` to `9`, `2` by default     |
 | `PICFIT_ENGINE_WEBP_EFFORT`                   | `engine.webp_effort`                     | [WebP encoder effort](#encoder-effort), `0` to `6`, `4` by default     |
 | `PICFIT_ENGINE_BACKENDS_VIPS_WEIGHT`          | `engine.backends.vips.weight`            | Order of the [vips backend](#backends)                                 |
 | `PICFIT_ENGINE_BACKENDS_VIPS_MIMETYPES`       | `engine.backends.vips.mimetypes`         | Output types handled, e.g. `image/jpeg,image/png,image/webp`           |
@@ -1043,14 +1043,15 @@ request overrides them all. `png_compression` is the zlib level of PNG, from
 ### Encoder effort
 
 `avif_effort` (`0` to `9`) and `webp_effort` (`0` to `6`) trade CPU for
-smaller files, `4` by default, the libvips default. They apply to the `vips`
-backend.
+smaller files. They apply to the `vips` backend. `webp_effort` is `4` by
+default, the libvips default. `avif_effort` is `2` by default, lower than the
+libvips default `4`, which takes about 3 times longer for files 7% smaller.
 
 ```json
 {
   "engine": {
-    "avif_effort": 2,
-    "webp_effort": 4
+    "avif_effort": 4,
+    "webp_effort": 6
   }
 }
 ```
@@ -1060,10 +1061,10 @@ Encoding a 6000x4000 JPEG to an 800 px wide image, one request at a time, with l
 | Setting           | Time    | Size    |
 | ----------------- | ------- | ------- |
 | `avif_effort: 4`  | 593 ms  | 24.3 kB |
-| `avif_effort: 2`  | 216 ms  | 26.0 kB |
+| `avif_effort: 2`, default | 216 ms  | 26.0 kB |
 | `avif_effort: 0`  | 168 ms  | 34.9 kB |
 | `webp_effort: 6`  | 220 ms  | 23.6 kB |
-| `webp_effort: 4`  | 208 ms  | 24.2 kB |
+| `webp_effort: 4`, default | 208 ms  | 24.2 kB |
 | `webp_effort: 0`  | 176 ms  | 31.7 kB |
 
 The times include the download, decoding and resizing of the source.
