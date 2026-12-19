@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/thoas/picfit/config"
 	"github.com/thoas/picfit/engine"
 	"github.com/thoas/picfit/engine/backend"
@@ -213,6 +214,9 @@ func TestConcurrencyLimiter(t *testing.T) {
 	if cap(processor.semaphore) != 3 || len(processor.semaphoreOperations) != len(limitedOperations) {
 		t.Fatalf("limit = %d, operations = %v", cap(processor.semaphore), processor.semaphoreOperations)
 	}
+	if got := testutil.ToFloat64(defaultMetrics.limit); got != 3 {
+		t.Fatalf("picfit_limiter_slots = %v, want 3", got)
+	}
 
 	processor, err = newProcessor(t, intPtr(2), []engine.Operation{engine.Resize})
 	if err != nil {
@@ -229,6 +233,9 @@ func TestConcurrencyLimiter(t *testing.T) {
 	}
 	if processor.withSemaphore {
 		t.Fatal("0 limits the transformations")
+	}
+	if got := testutil.ToFloat64(defaultMetrics.limit); got != 0 {
+		t.Fatalf("picfit_limiter_slots = %v, want 0", got)
 	}
 
 	if _, err := newProcessor(t, intPtr(-1), nil); err == nil {

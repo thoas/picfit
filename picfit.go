@@ -98,7 +98,9 @@ func NewProcessor(ctx context.Context, cfg *config.Config) (*Processor, error) {
 		urlPolicy:                  policy,
 		urlClient:                  httppkg.NewClient(clientOptions...),
 	}
-	if limit := maxProcessorConcurrent(cfg.Options); limit > 0 {
+	limit := maxProcessorConcurrent(cfg.Options)
+	defaultMetrics.limit.Set(float64(limit))
+	if limit > 0 {
 		processor.withSemaphore = true
 		processor.semaphore = make(chan struct{}, limit)
 		processor.semaphoreOperations = cfg.Options.MaxProcessorConcurrentOperations

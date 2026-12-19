@@ -1472,6 +1472,11 @@ Among the Prometheus metrics:
 - `picfit_source_image_pixels{format}`: the size of the sources
 - `picfit_coalesced_requests_total`: the requests which shared the processing
   of an identical request
+- `picfit_output_bytes{format}`: the size of the processed images
+- `picfit_limiter_slots`, `picfit_limiter_running`, `picfit_limiter_waiting`:
+  the [concurrency limiter](#concurrency-limiter) size, the transformations
+  holding a slot and those waiting for one. Waiting transformations with idle
+  CPUs call for a higher `max_processor_concurrent`
 
 With pprof enabled:
 

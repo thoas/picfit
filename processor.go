@@ -500,19 +500,22 @@ func (p *Processor) process(ctx context.Context, req sourceRequest) (*processed,
 	if p.withSemaphore && containsSemaphoreOps {
 		// Wait for a slot in the semaphore
 		semaphorewait := time.Now()
+		defaultMetrics.waiting.Inc()
 		select {
 		case <-ctx.Done():
+			defaultMetrics.waiting.Dec()
 			return nil, ctx.Err()
 		case p.semaphore <- struct{}{}:
-			break
 		}
+		defaultMetrics.waiting.Dec()
+		defaultMetrics.running.Inc()
 		observeStage(stageWait, semaphorewait)
 		log.InfoContext(ctx, "semaphore acquired", slog.Float64("semaphone-wait-duration-sec", time.Since(semaphorewait).Seconds()))
 
 		defer func() {
 			<-p.semaphore
+			defaultMetrics.running.Dec()
 			log.InfoContext(ctx, "semaphore released")
-
 		}()
 	}
 
@@ -532,6 +535,7 @@ func (p *Processor) process(ctx context.Context, req sourceRequest) (*processed,
 		return nil, transformError(ctx, ctxtimeout, err)
 	}
 	observeStage(stageTransform, starttime)
+	defaultMetrics.outputBytes.WithLabelValues(parameters.output.Format()).Observe(float64(len(data)))
 
 	filename := p.ShardFilename(storeKey)
 	file.Filepath = fmt.Sprintf("%s.%s", filename, file.Format())
