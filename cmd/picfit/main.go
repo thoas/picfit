@@ -80,7 +80,7 @@ func main() {
 				}
 
 				// the server verifies the signature of the sorted query string
-				appended := fmt.Sprintf("%s&sig=%s", queryString, sig)
+				appended := signature.AppendSig(queryString, sig)
 
 				fmt.Fprintf(os.Stdout, "Query String: %s\n", queryString)
 				fmt.Fprintf(os.Stdout, "Signature: %s\n", sig)

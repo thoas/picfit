@@ -101,7 +101,8 @@ func SignWith(algorithm Algorithm, key string, qs string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// SignRaw encodes raw query string (not sorted) using a key
+// SignRaw signs a raw query string, whatever the order of its parameters,
+// the way the server verifies it: parameters sorted by key
 func SignRaw(key string, queryString string) (string, error) {
 	return SignRawWith(SHA1, key, queryString)
 }
@@ -116,15 +117,40 @@ func SignRawWith(algorithm Algorithm, key string, queryString string) (string, e
 	return SignWith(algorithm, key, values.Encode()), nil
 }
 
-// AppendSign appends the signature to query string
+// AppendSign appends the signature of the query string, as given, to it:
+// the query string must already be sorted by key, see AppendSignRaw
 func AppendSign(key string, qs string) string {
 	return AppendSignWith(SHA1, key, qs)
 }
 
-// AppendSignWith appends the signature made with algorithm to query string
+// AppendSignWith appends the signature made with algorithm of the query
+// string, as given, to it: the query string must already be sorted by key,
+// see AppendSignRawWith
 func AppendSignWith(algorithm Algorithm, key string, qs string) string {
+	return AppendSig(qs, SignWith(algorithm, key, qs))
+}
+
+// AppendSignRaw appends to a raw query string, whatever the order of its
+// parameters, the HMAC-SHA1 signature the server expects
+func AppendSignRaw(key string, queryString string) (string, error) {
+	return AppendSignRawWith(SHA1, key, queryString)
+}
+
+// AppendSignRawWith appends to a raw query string, whatever the order of its
+// parameters, the signature made with algorithm the server expects
+func AppendSignRawWith(algorithm Algorithm, key string, queryString string) (string, error) {
+	sig, err := SignRawWith(algorithm, key, queryString)
+	if err != nil {
+		return "", err
+	}
+
+	return AppendSig(queryString, sig), nil
+}
+
+// AppendSig appends an already computed signature to a query string
+func AppendSig(qs string, sig string) string {
 	params := url.Values{}
-	params.Add("sig", SignWith(algorithm, key, qs))
+	params.Add("sig", sig)
 
 	return fmt.Sprintf("%s&%s", qs, params.Encode())
 }

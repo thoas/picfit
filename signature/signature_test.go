@@ -31,6 +31,25 @@ func TestVerifySign(t *testing.T) {
 	}
 }
 
+func TestAppendSignRaw(t *testing.T) {
+	qs, err := AppendSignRaw("abcdef", "w=100&h=100&op=resize")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if qs != "w=100&h=100&op=resize&sig=954eec9dfa9390f8f4264e15bb95f5f54e6fe953" {
+		t.Errorf("Append fails: %s", qs)
+	}
+
+	if !VerifySign("abcdef", "h=100&op=resize&w=100&sig=954eec9dfa9390f8f4264e15bb95f5f54e6fe953") {
+		t.Errorf("Signature should match the sorted query string")
+	}
+
+	if _, err := AppendSignRaw("abcdef", "w=%zz"); err == nil {
+		t.Errorf("An invalid query string should fail")
+	}
+}
+
 func TestSHA256(t *testing.T) {
 	qs := AppendSignWith(SHA256, "abcdef", "x=1&y=2&z=3")
 	sig := SignWith(SHA256, "abcdef", "x=1&y=2&z=3")

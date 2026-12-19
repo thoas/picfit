@@ -335,7 +335,7 @@ func TestFallbackImage(t *testing.T) {
 
 	for name, content := range map[string]string{
 		"missing file":   `{"port": 3001, "options": {"fallback_image": {"path": "tests/fixtures/nope.png"}}}`,
-		"unknown format": `{"port": 3001, "options": {"fallback_image": {"path": "README.rst"}}}`,
+		"unknown format": `{"port": 3001, "options": {"fallback_image": {"path": "README.md"}}}`,
 		"invalid status": `{"port": 3001, "options": {"fallback_image": {"path": "tests/fixtures/avatar.png", "status_code": 99}}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
