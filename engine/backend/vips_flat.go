@@ -1,7 +1,6 @@
 package backend
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -222,5 +221,5 @@ func resizeVipsImage(img *vips.Image, width, height int) error {
 }
 
 func rewind(img *imagefile.ImageFile, data []byte) {
-	img.Stream = io.NopCloser(bytes.NewReader(data))
+	img.Stream = imagefile.NewBuffered(data)
 }

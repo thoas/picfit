@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/thoas/picfit/constants"
@@ -33,6 +34,23 @@ func NewProcessor(ctx context.Context, cfg *config.Config) (*Processor, error) {
 		if err := backend.ValidVipsFormats(cfg.Engine.Backends.Vips.UntrustedFormats); err != nil {
 			return nil, fmt.Errorf("engine.backends.vips.untrusted_formats: %w", err)
 		}
+	}
+
+	if err := cfg.Engine.Validate(); err != nil {
+		return nil, err
+	}
+
+	freeMemoryInterval := config.DefaultFreeMemoryInterval
+	if interval := cfg.Options.FreeMemoryInterval; interval != nil {
+		if *interval < 0 {
+			return nil, fmt.Errorf("options.free_memory_interval: %d is negative", *interval)
+		}
+		freeMemoryInterval = *interval
+	}
+	backend.StartMemoryTrimmer(time.Duration(freeMemoryInterval) * time.Second)
+
+	if limit := cfg.Options.MaxProcessorConcurrent; limit != nil && *limit < 0 {
+		return nil, fmt.Errorf("options.max_processor_concurrent: %d is negative", *limit)
 	}
 
 	for _, format := range cfg.Engine.AutoFormats {
@@ -80,10 +98,16 @@ func NewProcessor(ctx context.Context, cfg *config.Config) (*Processor, error) {
 		urlPolicy:                  policy,
 		urlClient:                  httppkg.NewClient(clientOptions...),
 	}
-	if cfg.Options.MaxProcessorConcurrent != nil {
+	if limit := maxProcessorConcurrent(cfg.Options); limit > 0 {
 		processor.withSemaphore = true
-		processor.semaphore = make(chan struct{}, *cfg.Options.MaxProcessorConcurrent)
+		processor.semaphore = make(chan struct{}, limit)
 		processor.semaphoreOperations = cfg.Options.MaxProcessorConcurrentOperations
+		if len(processor.semaphoreOperations) == 0 {
+			processor.semaphoreOperations = limitedOperations
+		}
+		log.InfoContext(ctx, "Concurrency limiter configured",
+			slog.Int("max-processor-concurrent", limit),
+			slog.Any("operations", processor.semaphoreOperations))
 	}
 	if cfg.Options.MaxImageDimensions != nil {
 		processor.maxImageDimensions = cfg.Options.MaxImageDimensions
@@ -162,3 +186,17 @@ func loadFallbackImage(ctx context.Context, fallback *config.FallbackImage, user
 
 // maxFallbackImageSize is the maximum size of a fallback image downloaded at startup.
 const maxFallbackImageSize = 20 << 20
+
+// limitedOperations are the operations the concurrency limiter applies to by default: those which transform the image.
+var limitedOperations = []engine.Operation{
+	engine.Effect, engine.Fit, engine.Flat, engine.Flip, engine.Resize, engine.Rotate, engine.Thumbnail,
+}
+
+// maxProcessorConcurrent is the number of transformations running at the same time:
+// the CPUs available by default, 0 for no limit.
+func maxProcessorConcurrent(options *config.Options) int {
+	if options.MaxProcessorConcurrent == nil {
+		return runtime.GOMAXPROCS(0)
+	}
+	return *options.MaxProcessorConcurrent
+}

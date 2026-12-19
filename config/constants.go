@@ -26,6 +26,9 @@ const (
 	// DefaultShardRestOnly is the default shard rest behaviour
 	DefaultShardRestOnly = true
 
+	// DefaultFreeMemoryInterval is the default interval in seconds between the returns of the memory freed by libvips
+	DefaultFreeMemoryInterval = 10
+
 	// DefaultTransformTimeout is the default timeout in seconds of an image transformation
 	DefaultTransformTimeout = 10
 )

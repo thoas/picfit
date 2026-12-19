@@ -61,7 +61,13 @@ type sizeFunc func(srcWidth, srcHeight, width, height int) (int, int)
 
 // Vips is the libvips backend.
 type Vips struct {
-	logger *slog.Logger
+	// Encoding are the encoder settings, nil: DefaultEncoding.
+	Encoding *Encoding
+	// FastJpegShrink decodes JPEG sources at the smallest scale above the output size,
+	// 1/2, 1/4 or 1/8. libvips keeps at least a factor of 2 for the final resize, which
+	// decodes up to 4 times more pixels for a slightly sharper result.
+	FastJpegShrink bool
+	logger         *slog.Logger
 }
 
 // NewVips starts libvips once for the process and returns the backend.
@@ -213,7 +219,7 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 		}
 	case manualCrop:
 		coverWidth, coverHeight := coverSize(srcWidth, srcHeight, width, height)
-		thumbnail, err := vips.NewThumbnailBuffer(data, coverWidth, &vips.ThumbnailBufferOptions{
+		thumbnail, err := b.thumbnail(data, image, coverWidth, &vips.ThumbnailBufferOptions{
 			Height:       coverHeight,
 			Size:         vips.SizeForce,
 			OptionString: loaderOptions,
@@ -242,7 +248,7 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 			crop = vipsInteresting(options.Gravity)
 		}
 
-		thumbnail, err := vips.NewThumbnailBuffer(data, width, &vips.ThumbnailBufferOptions{
+		thumbnail, err := b.thumbnail(data, image, width, &vips.ThumbnailBufferOptions{
 			Height: height,
 			Size:   thumbnailSize,
 			Crop:   crop,
@@ -264,6 +270,46 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 	}
 
 	return b.save(dst, result, options)
+}
+
+// thumbnail is vips.NewThumbnailBuffer, with a stronger shrink-on-load for JPEG sources when FastJpegShrink is set.
+// header is the source opened by load, data its content.
+func (b *Vips) thumbnail(data []byte, header *vips.Image, width int, options *vips.ThumbnailBufferOptions) (*vips.Image, error) {
+	shrink := jpegShrink(header.Width(), header.Height(), width, options.Height)
+	if !b.FastJpegShrink || header.Format() != vips.ImageTypeJpeg || shrink < 2 {
+		return vips.NewThumbnailBuffer(data, width, options)
+	}
+
+	image, err := vips.NewImageFromBuffer(data, &vips.LoadOptions{Shrink: shrink, FailOn: vips.FailOnError})
+	if err != nil {
+		return nil, err
+	}
+	// thumbnail_image rotates upright and resizes like thumbnail_buffer, without shrink-on-load
+	if err := image.ThumbnailImage(width, &vips.ThumbnailImageOptions{
+		Height: options.Height,
+		Size:   options.Size,
+		Crop:   options.Crop,
+		FailOn: vips.FailOnError,
+	}); err != nil {
+		image.Close()
+		return nil, err
+	}
+	return image, nil
+}
+
+// jpegShrink returns the largest JPEG shrink-on-load factor, 1, 2, 4 or 8, which keeps
+// both dimensions of the upright source at least as large as width x height.
+func jpegShrink(srcWidth, srcHeight, width, height int) int {
+	if width <= 0 || height <= 0 {
+		return 1
+	}
+	factor := min(float64(srcWidth)/float64(width), float64(srcHeight)/float64(height))
+	for _, shrink := range []int{8, 4, 2} {
+		if factor >= float64(shrink) {
+			return shrink
+		}
+	}
+	return 1
 }
 
 // vipsCropPages extracts the same area of every frame of an animated image.
@@ -384,7 +430,7 @@ func (b *Vips) load(ctx context.Context, img *imagefile.ImageFile) ([]byte, *vip
 		return nil, nil, err
 	}
 
-	data, err := io.ReadAll(img.Stream)
+	data, err := imagefile.ReadAll(img.Stream)
 	if err != nil {
 		return nil, nil, errors.WithStack(err)
 	}
@@ -429,8 +475,9 @@ func (b *Vips) save(dst io.Writer, image *vips.Image, options *Options) error {
 	}
 
 	var (
-		buf []byte
-		err error
+		buf      []byte
+		err      error
+		encoding = b.Encoding.orDefault()
 	)
 	switch options.Format {
 	case imagefile.JPEG:
@@ -441,14 +488,18 @@ func (b *Vips) save(dst io.Writer, image *vips.Image, options *Options) error {
 		})
 	case imagefile.PNG:
 		buf, err = image.PngsaveBuffer(&vips.PngsaveBufferOptions{
+			// 0 is not passed to libvips, which uses its default
+			Compression: encoding.PngCompression,
 			// libvips does not filter rows by default, files are up to twice as big as Go's encoder
 			Filter: vips.PngFilterAll,
 			Keep:   vips.KeepNone,
 		})
 	case imagefile.WEBP:
 		buf, err = image.WebpsaveBuffer(&vips.WebpsaveBufferOptions{
-			Q:    options.Quality,
-			Keep: vips.KeepNone,
+			Q: options.Quality,
+			// 0 is a valid effort which vipsgen passes, the default must be set explicitly
+			Effort: encoding.WebpEffort,
+			Keep:   vips.KeepNone,
 		})
 	case imagefile.GIF:
 		buf, err = image.GifsaveBuffer(&vips.GifsaveBufferOptions{
@@ -464,8 +515,8 @@ func (b *Vips) save(dst io.Writer, image *vips.Image, options *Options) error {
 			Q:           options.Quality,
 			Bitdepth:    8,
 			Compression: vips.HeifCompressionAv1,
-			// 0 is a valid effort, the libvips default must be set explicitly
-			Effort: 4,
+			// 0 is a valid effort which vipsgen passes, the default must be set explicitly
+			Effort: encoding.AvifEffort,
 			Keep:   vips.KeepNone,
 		})
 	default:

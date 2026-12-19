@@ -579,7 +579,7 @@ func convertICO(file *image.ImageFile) error {
 	if file.Format() != "ico" || file.Stream == nil {
 		return nil
 	}
-	data, err := io.ReadAll(file.Stream)
+	data, err := image.ReadAll(file.Stream)
 	file.Stream.Close()
 	if err != nil {
 		return errors.WithStack(err)
@@ -588,7 +588,7 @@ func convertICO(file *image.ImageFile) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", failure.ErrUnprocessableImage, err)
 	}
-	file.Stream = io.NopCloser(bytes.NewReader(converted))
+	file.Stream = image.NewBuffered(converted)
 	if file.Headers == nil {
 		file.Headers = map[string]string{}
 	}
@@ -629,7 +629,7 @@ func lossy(operations []engine.EngineOperation) bool {
 // found by a binary search between the requested quality and minMaxBytesQuality.
 // When no quality is low enough, the result of the lowest quality is returned.
 func (p *Processor) transformUnder(ctx context.Context, parameters *Parameters, maxBytes int) ([]byte, error) {
-	source, err := io.ReadAll(parameters.output.Stream)
+	source, err := image.ReadAll(parameters.output.Stream)
 	if err != nil {
 		return nil, err
 	}
@@ -639,7 +639,7 @@ func (p *Processor) transformUnder(ctx context.Context, parameters *Parameters, 
 				parameters.operations[i].Options.Quality = quality
 			}
 		}
-		parameters.output.Stream = io.NopCloser(bytes.NewReader(source))
+		parameters.output.Stream = image.NewBuffered(source)
 		buf := bytes.Buffer{}
 		_, err := p.engine.Transform(ctx, &buf, parameters.output, parameters.operations)
 		return buf.Bytes(), err
@@ -729,7 +729,7 @@ func (p *Processor) fallbackFile() *image.ImageFile {
 	file := &image.ImageFile{
 		Filepath: p.fallbackName,
 		Headers:  map[string]string{},
-		Stream:   io.NopCloser(bytes.NewReader(p.fallbackImage)),
+		Stream:   image.NewBuffered(p.fallbackImage),
 	}
 	if contentType := mime.TypeByExtension(filepathpkg.Ext(p.fallbackName)); contentType != "" {
 		file.Headers["Content-Type"] = contentType
@@ -793,6 +793,11 @@ func decodeConfig(file *image.ImageFile) (imagepkg.Config, string, error) {
 	if file.Stream == nil {
 		return imagepkg.Config{}, "", errors.New("image has no stream")
 	}
+	if buffered, ok := file.Stream.(*image.Buffered); ok {
+		if data, unread := buffered.Unread(); unread {
+			return imagepkg.DecodeConfig(bytes.NewReader(data))
+		}
+	}
 	var (
 		stream = file.Stream
 		header bytes.Buffer
@@ -802,21 +807,51 @@ func decodeConfig(file *image.ImageFile) (imagepkg.Config, string, error) {
 	return imageconfig, format, err
 }
 
-// checkSourceFileSize reads the source in memory, up to the maximum size.
+// checkSourceFileSize reads the source in memory once, up to the maximum size:
+// the next steps read it from there without copying it.
 func (p *Processor) checkSourceFileSize(file *image.ImageFile) error {
-	if p.maxSourceFileSize <= 0 || file.Stream == nil {
+	if file.Stream == nil {
 		return nil
 	}
-	data, err := io.ReadAll(io.LimitReader(file.Stream, p.maxSourceFileSize+1))
+	if _, ok := file.Stream.(*image.Buffered); ok && p.maxSourceFileSize <= 0 {
+		return nil
+	}
+	tooLarge := binding.Errors{binding.NewError([]string{"size"}, failure.ErrFileMaxSize.Error(), fmt.Sprintf("max source file size is %d bytes", p.maxSourceFileSize))}
+
+	var stream io.Reader = file.Stream
+	if p.maxSourceFileSize > 0 {
+		size := int64(-1)
+		if sized, ok := file.Stream.(image.Sized); ok {
+			size = sized.Size()
+		}
+		// a source which announces its size is refused before being read
+		if size > p.maxSourceFileSize {
+			file.Stream.Close()
+			return tooLarge
+		}
+		stream = sizedReader{Reader: io.LimitReader(file.Stream, p.maxSourceFileSize+1), size: size}
+	}
+	data, err := image.ReadAll(stream)
 	file.Stream.Close()
 	if err != nil {
 		return errors.WithStack(err)
 	}
-	if int64(len(data)) > p.maxSourceFileSize {
-		return binding.Errors{binding.NewError([]string{"size"}, failure.ErrFileMaxSize.Error(), fmt.Sprintf("max source file size is %d bytes", p.maxSourceFileSize))}
+	if p.maxSourceFileSize > 0 && int64(len(data)) > p.maxSourceFileSize {
+		return tooLarge
 	}
-	file.Stream = io.NopCloser(bytes.NewReader(data))
+	file.Stream = image.NewBuffered(data)
 	return nil
+}
+
+// sizedReader is a reader whose size is known, -1 when it is not.
+type sizedReader struct {
+	io.Reader
+	size int64
+}
+
+// Size implements image.Sized.
+func (r sizedReader) Size() int64 {
+	return r.size
 }
 
 // checkAnimationFrames counts the frames of gif and webp sources with libvips.
@@ -839,9 +874,9 @@ func probe(file *image.ImageFile) (backend.ImageInfo, error) {
 	if file.Stream == nil {
 		return backend.ImageInfo{}, errors.New("image has no stream")
 	}
-	data, err := io.ReadAll(file.Stream)
+	data, err := image.ReadAll(file.Stream)
 	file.Stream.Close()
-	file.Stream = io.NopCloser(bytes.NewReader(data))
+	file.Stream = image.NewBuffered(data)
 	if err != nil {
 		return backend.ImageInfo{}, errors.WithStack(err)
 	}

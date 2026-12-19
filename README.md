@@ -81,6 +81,10 @@ store.
 
 Images are published on [Docker Hub](https://hub.docker.com/r/thoas/picfit)
 for every tag. They ship libvips, the HEIC and AVIF codecs and gifsicle.
+libvips is built from source, its latest release: Debian ships 8.16, whose
+PNG encoding is 1.7 times slower. It quantizes GIF colors with
+[quantizr](https://github.com/DarthSim/quantizr) instead of libimagequant,
+3 times faster.
 
 ```sh
 docker run --rm -p 3001:3001 -v $(pwd)/config.json:/config.json \
@@ -283,14 +287,15 @@ destination storage by default, for instance a read replica).
 | `PICFIT_ENGINE_DEFAULT_FORMAT`                | `engine.default_format`                  | Format of the sources picfit cannot write, `png` by default            |
 | `PICFIT_ENGINE_AUTO_FORMATS`                  | `engine.auto_formats`                    | [Automatic formats](#automatic-format), e.g. `avif,webp`               |
 | `PICFIT_ENGINE_QUALITY`                       | `engine.quality`                         | Quality, `95` by default                                               |
-| `PICFIT_ENGINE_JPEG_QUALITY`                  | `engine.jpeg_quality`                    | JPEG quality                                                           |
-| `PICFIT_ENGINE_WEBP_QUALITY`                  | `engine.webp_quality`                    | WebP quality                                                           |
-| `PICFIT_ENGINE_PNG_COMPRESSION`               | `engine.png_compression`                 | PNG compression level                                                  |
-| `PICFIT_ENGINE_MAX_BUFFER_SIZE`               | `engine.max_buffer_size`                 | Maximum buffer size                                                    |
-| `PICFIT_ENGINE_IMAGE_BUFFER_SIZE`             | `engine.image_buffer_size`               | Image buffer size                                                      |
+| `PICFIT_ENGINE_JPEG_QUALITY`                  | `engine.jpeg_quality`                    | JPEG quality, `engine.quality` by default                              |
+| `PICFIT_ENGINE_WEBP_QUALITY`                  | `engine.webp_quality`                    | WebP quality, `engine.quality` by default                              |
+| `PICFIT_ENGINE_PNG_COMPRESSION`               | `engine.png_compression`                 | PNG compression level, `1` to `9`, the encoder default by default      |
+| `PICFIT_ENGINE_AVIF_EFFORT`                   | `engine.avif_effort`                     | [AVIF encoder effort](#encoder-effort), `0` to `9`, `2` by default     |
+| `PICFIT_ENGINE_WEBP_EFFORT`                   | `engine.webp_effort`                     | [WebP encoder effort](#encoder-effort), `0` to `6`, `4` by default     |
 | `PICFIT_ENGINE_BACKENDS_VIPS_WEIGHT`          | `engine.backends.vips.weight`            | Order of the [vips backend](#backends)                                 |
 | `PICFIT_ENGINE_BACKENDS_VIPS_MIMETYPES`       | `engine.backends.vips.mimetypes`         | Output types handled, e.g. `image/jpeg,image/png,image/webp`           |
 | `PICFIT_ENGINE_BACKENDS_VIPS_CONCURRENCY`     | `engine.backends.vips.concurrency`       | libvips threads per image                                              |
+| `PICFIT_ENGINE_BACKENDS_VIPS_FAST_JPEG_SHRINK` | `engine.backends.vips.fast_jpeg_shrink` | [Faster JPEG decoding](#backends), `false` by default                 |
 | `PICFIT_ENGINE_BACKENDS_VIPS_UNTRUSTED_FORMATS` | `engine.backends.vips.untrusted_formats` | `svg`, `jxl`                                                         |
 | `PICFIT_ENGINE_BACKENDS_GOIMAGE_WEIGHT`       | `engine.backends.goimage.weight`         | Order of the goimage backend                                           |
 | `PICFIT_ENGINE_BACKENDS_GOIMAGE_MIMETYPES`    | `engine.backends.goimage.mimetypes`      | Output types handled                                                   |
@@ -324,8 +329,9 @@ destination storage by default, for instance a read replica).
 | `PICFIT_OPTIONS_MAX_ANIMATION_FRAMES`                | `options.max_animation_frames`                | Maximum number of frames of an animation                                    |
 | `PICFIT_OPTIONS_SOURCE_TIMEOUT`                      | `options.source_timeout`                      | Timeout in seconds to download a source, `10` by default                    |
 | `PICFIT_OPTIONS_TRANSFORM_TIMEOUT`                   | `options.transform_timeout`                   | Timeout in seconds of a transformation, `10` by default                     |
-| `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT`            | `options.max_processor_concurrent`            | Maximum number of [concurrent operations](#concurrency-limiter)             |
-| `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT_OPERATIONS` | `options.max_processor_concurrent_operations` | Operations concerned, e.g. `resize,thumbnail,fit`                           |
+| `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT`            | `options.max_processor_concurrent`            | Maximum number of [concurrent operations](#concurrency-limiter), the CPUs by default, `0` for no limit |
+| `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT_OPERATIONS` | `options.max_processor_concurrent_operations` | Operations concerned, e.g. `resize,thumbnail,fit`, every operation but `noop` by default |
+| `PICFIT_OPTIONS_FREE_MEMORY_INTERVAL`                | `options.free_memory_interval`                | Seconds between the [returns of the freed memory](#other-options) to the system, `10` by default, `0` disables them |
 | `PICFIT_OPTIONS_FALLBACK_IMAGE_PATH`                 | `options.fallback_image.path`                 | [Fallback image](#fallback-image)                                           |
 | `PICFIT_OPTIONS_FALLBACK_IMAGE_URL`                  | `options.fallback_image.url`                  | URL of the fallback image, downloaded at startup                            |
 | `PICFIT_OPTIONS_FALLBACK_IMAGE_STATUS_CODE`          | `options.fallback_image.status_code`          | Status of the fallback image response, `200` by default                     |
@@ -1025,7 +1031,49 @@ The quality can be set globally, `95` by default:
 }
 ```
 
-`jpeg_quality`, `webp_quality` and `png_compression` set it per format.
+`jpeg_quality` and `webp_quality` set it per format, the `q` parameter of a
+request overrides them all. `png_compression` is the zlib level of PNG, from
+`1` (fastest) to `9` (smallest), the encoder default when unset.
+
+```json
+{
+  "engine": {
+    "quality": 80,
+    "jpeg_quality": 85,
+    "webp_quality": 75,
+    "png_compression": 6
+  }
+}
+```
+
+### Encoder effort
+
+`avif_effort` (`0` to `9`) and `webp_effort` (`0` to `6`) trade CPU for
+smaller files. They apply to the `vips` backend. `webp_effort` is `4` by
+default, the libvips default. `avif_effort` is `2` by default, lower than the
+libvips default `4`, which takes about 3 times longer for files 7% smaller.
+
+```json
+{
+  "engine": {
+    "avif_effort": 4,
+    "webp_effort": 6
+  }
+}
+```
+
+Encoding a 6000x4000 JPEG to an 800 px wide image, one request at a time, with libvips 8.16:
+
+| Setting           | Time    | Size    |
+| ----------------- | ------- | ------- |
+| `avif_effort: 4`  | 593 ms  | 24.3 kB |
+| `avif_effort: 2`, default | 216 ms  | 26.0 kB |
+| `avif_effort: 0`  | 168 ms  | 34.9 kB |
+| `webp_effort: 6`  | 220 ms  | 23.6 kB |
+| `webp_effort: 4`, default | 208 ms  | 24.2 kB |
+| `webp_effort: 0`  | 176 ms  | 31.7 kB |
+
+The times include the download, decoding and resizing of the source.
 
 ### Format
 
@@ -1082,6 +1130,33 @@ Without `backends`, only `goimage` is used.
 `concurrency` is the number of libvips threads per image; `0` uses the
 libvips default (one per core). `1` gives a better throughput when picfit
 serves concurrent requests.
+
+`fast_jpeg_shrink` decodes JPEG sources at the smallest scale libjpeg offers
+above the output size, 1/2, 1/4 or 1/8. libvips keeps a factor of at least 2
+for its final resize, which decodes up to 4 times more pixels for a slightly
+sharper result. Measured on photos, the output is as close to a Lanczos
+reference (SSIM 0.996 or more against 0.997), and requests are faster:
+
+| Source → output            | Default | `fast_jpeg_shrink` |
+| -------------------------- | ------- | ------------------ |
+| 6000x4000 → 800 px wide    | 18 req/s, 162 ms CPU | 19 req/s, 141 ms CPU |
+| 6000x4000 → 300x300 crop   | 22 req/s, 128 ms CPU | 26 req/s, 105 ms CPU |
+| 1920x1280 → 400 px wide    | 134 req/s, 18 ms CPU | 163 req/s, 14 ms CPU |
+
+(8 concurrent requests on 3 cores.)
+
+```json
+{
+  "engine": {
+    "backends": {
+      "vips": {
+        "mimetypes": ["image/jpeg", "image/png", "image/webp"],
+        "fast_jpeg_shrink": true
+      }
+    }
+  }
+}
+```
 
 libvips does not consider its SVG and JPEG XL codecs safe for untrusted input,
 so picfit blocks them unless they are listed in `untrusted_formats`:
@@ -1336,9 +1411,12 @@ images.
 
 ### Concurrency limiter
 
-Heavy operations can be limited in number running at the same time. When all
-slots are busy, requests wait until a slot is freed or the request is
-cancelled.
+The number of transformations running at the same time is limited, by default
+to the number of CPUs available to picfit (`GOMAXPROCS`), and the limit
+applies to every operation but `noop`. When all slots are busy, requests wait
+until a slot is freed or the request is cancelled: under a load larger than
+the CPUs can handle, the latency and the memory stay bounded instead of
+growing with every request. The download of the source does not take a slot.
 
 ```json
 {
@@ -1349,6 +1427,8 @@ cancelled.
 }
 ```
 
+`max_processor_concurrent: 0` disables the limiter.
+
 ### Other options
 
 | Option               | Default          | Description                                                                        |
@@ -1356,6 +1436,7 @@ cancelled.
 | `transform_timeout`  | `10`             | Timeout in seconds of an image transformation                                      |
 | `mimetype_detector`  | `extension`      | How the type of a source URL is detected: `extension`, `sniff` or `fastimage`      |
 | `default_user_agent` | `picfit/version` | `User-Agent` header used to fetch sources                                          |
+| `free_memory_interval` | `10`           | Seconds between the returns to the system of the memory freed by libvips (`malloc_trim`, glibc only), `0` disables them |
 
 ## Monitoring
 
