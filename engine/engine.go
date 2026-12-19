@@ -77,6 +77,7 @@ func New(cfg config.Config, logger *slog.Logger) *Engine {
 		if cfg.Backends.Vips != nil {
 			vipsBackend := backend.NewVips(cfg.Backends.Vips.Concurrency, logger)
 			vipsBackend.Encoding = &encoding
+			vipsBackend.FastJpegShrink = cfg.Backends.Vips.FastJpegShrink
 			if err := backend.AllowVipsFormats(cfg.Backends.Vips.UntrustedFormats); err != nil {
 				logger.Error("vips formats not enabled", slog.Any("error", err))
 			}

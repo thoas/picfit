@@ -293,6 +293,7 @@ destination storage by default, for instance a read replica).
 | `PICFIT_ENGINE_BACKENDS_VIPS_WEIGHT`          | `engine.backends.vips.weight`            | Order of the [vips backend](#backends)                                 |
 | `PICFIT_ENGINE_BACKENDS_VIPS_MIMETYPES`       | `engine.backends.vips.mimetypes`         | Output types handled, e.g. `image/jpeg,image/png,image/webp`           |
 | `PICFIT_ENGINE_BACKENDS_VIPS_CONCURRENCY`     | `engine.backends.vips.concurrency`       | libvips threads per image                                              |
+| `PICFIT_ENGINE_BACKENDS_VIPS_FAST_JPEG_SHRINK` | `engine.backends.vips.fast_jpeg_shrink` | [Faster JPEG decoding](#backends), `false` by default                 |
 | `PICFIT_ENGINE_BACKENDS_VIPS_UNTRUSTED_FORMATS` | `engine.backends.vips.untrusted_formats` | `svg`, `jxl`                                                         |
 | `PICFIT_ENGINE_BACKENDS_GOIMAGE_WEIGHT`       | `engine.backends.goimage.weight`         | Order of the goimage backend                                           |
 | `PICFIT_ENGINE_BACKENDS_GOIMAGE_MIMETYPES`    | `engine.backends.goimage.mimetypes`      | Output types handled                                                   |
@@ -1126,6 +1127,33 @@ Without `backends`, only `goimage` is used.
 `concurrency` is the number of libvips threads per image; `0` uses the
 libvips default (one per core). `1` gives a better throughput when picfit
 serves concurrent requests.
+
+`fast_jpeg_shrink` decodes JPEG sources at the smallest scale libjpeg offers
+above the output size, 1/2, 1/4 or 1/8. libvips keeps a factor of at least 2
+for its final resize, which decodes up to 4 times more pixels for a slightly
+sharper result. Measured on photos, the output is as close to a Lanczos
+reference (SSIM 0.996 or more against 0.997), and requests are faster:
+
+| Source → output            | Default | `fast_jpeg_shrink` |
+| -------------------------- | ------- | ------------------ |
+| 6000x4000 → 800 px wide    | 18 req/s, 162 ms CPU | 19 req/s, 141 ms CPU |
+| 6000x4000 → 300x300 crop   | 22 req/s, 128 ms CPU | 26 req/s, 105 ms CPU |
+| 1920x1280 → 400 px wide    | 134 req/s, 18 ms CPU | 163 req/s, 14 ms CPU |
+
+(8 concurrent requests on 3 cores.)
+
+```json
+{
+  "engine": {
+    "backends": {
+      "vips": {
+        "mimetypes": ["image/jpeg", "image/png", "image/webp"],
+        "fast_jpeg_shrink": true
+      }
+    }
+  }
+}
+```
 
 libvips does not consider its SVG and JPEG XL codecs safe for untrusted input,
 so picfit blocks them unless they are listed in `untrusted_formats`:
