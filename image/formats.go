@@ -21,6 +21,7 @@ const (
 func init() {
 	for ext, contentType := range map[string]string{
 		".heic": "image/heic",
+		".ico":  "image/vnd.microsoft.icon",
 		".heif": "image/heif",
 		".jxl":  "image/jxl",
 		".svg":  "image/svg+xml",

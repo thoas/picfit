@@ -49,30 +49,47 @@ func (s *HTTPStorage) Open(ctx context.Context, filepath string) (io.ReadCloser,
 
 // OpenFromURL retrieves bytes from an url
 func (s *HTTPStorage) OpenFromURL(ctx context.Context, u *url.URL) (io.ReadCloser, error) {
+	body, _, err := s.OpenWithHeadersFromURL(ctx, u)
+	return body, err
+}
+
+// OpenWithHeadersFromURL retrieves bytes and the headers listed in HeaderKeys from an url, with a single request
+func (s *HTTPStorage) OpenWithHeadersFromURL(ctx context.Context, u *url.URL) (io.ReadCloser, map[string]string, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	resp, err := s.httpclient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, failure.ErrFileNotExists
+		resp.Body.Close()
+		return nil, nil, failure.ErrFileNotExists
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s [status: %d]", u.String(), resp.StatusCode)
+		resp.Body.Close()
+		return nil, nil, fmt.Errorf("%s [status: %d]", u.String(), resp.StatusCode)
 	}
-	return resp.Body, nil
+
+	return resp.Body, responseHeaders(resp), nil
+}
+
+func responseHeaders(resp *http.Response) map[string]string {
+	headers := make(map[string]string)
+	for _, key := range HeaderKeys {
+		if value, ok := resp.Header[key]; ok && len(value) > 0 {
+			headers[key] = value[0]
+		}
+	}
+	return headers
 }
 
 // HeadersFromURL retrieves the headers from an url
 func (s *HTTPStorage) HeadersFromURL(u *url.URL) (map[string]string, error) {
-	var headers = make(map[string]string)
-
 	req, err := http.NewRequestWithContext(context.Background(), "HEAD", u.String(), nil)
 	if err != nil {
 		return nil, err
@@ -82,13 +99,9 @@ func (s *HTTPStorage) HeadersFromURL(u *url.URL) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	resp.Body.Close()
 
-	for _, key := range HeaderKeys {
-		if value, ok := resp.Header[key]; ok && len(value) > 0 {
-			headers[key] = value[0]
-		}
-	}
-	return headers, nil
+	return responseHeaders(resp), nil
 }
 
 // Headers returns headers from a filepath

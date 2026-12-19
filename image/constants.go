@@ -14,6 +14,9 @@ var (
 		"image/svg+xml": "svg",
 		"image/tiff":    "tiff",
 		"image/webp":    "webp",
+		// icons are converted to png before their processing
+		"image/vnd.microsoft.icon": "ico",
+		"image/x-icon":             "ico",
 	}
 
 	HeaderKeys = []string{

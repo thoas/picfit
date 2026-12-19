@@ -298,7 +298,8 @@ func TestVipsInvalidParameters(t *testing.T) {
 	assert.ErrorContains(t, err, "degree=45")
 
 	err = vipsBackend.Flip(context.Background(), io.Discard, newTestFile(data), &Options{Position: "x", Format: imagefile.JPEG})
-	assert.ErrorContains(t, err, "x is not supported")
+	assert.ErrorContains(t, err, `"x" is not supported`)
+	assert.ErrorIs(t, err, ErrInvalidOptions)
 }
 
 func TestVipsCanceledContext(t *testing.T) {

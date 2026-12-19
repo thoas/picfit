@@ -13,6 +13,7 @@ import (
 	"github.com/thoas/picfit"
 	"github.com/thoas/picfit/constants"
 	"github.com/thoas/picfit/engine"
+	"github.com/thoas/picfit/failure"
 	httppkg "github.com/thoas/picfit/http"
 	"github.com/thoas/picfit/image"
 	"github.com/thoas/picfit/util"
@@ -42,7 +43,7 @@ func ParametersParser() gin.HandlerFunc {
 				c.Set("parameters", parameters)
 			}
 		} else {
-			if c.Query("url") == "" && c.Query("path") == "" {
+			if c.Query(constants.URLParamName) == "" && c.Query(constants.URLBase64ParamName) == "" && c.Query("path") == "" {
 				c.String(http.StatusBadRequest, "Request should contains parameters or query string")
 				c.Abort()
 				return
@@ -110,7 +111,11 @@ func URLParser(mimetypeDetectorType string, processor *picfit.Processor) gin.Han
 		if storeKey := c.MustGet("key").(string); storeKey != "" {
 			exists, err := processor.KeyExists(c.Request.Context(), storeKey)
 			if err != nil {
+				// the response was empty with a 200 status
+				c.Error(err)
+				c.String(http.StatusServiceUnavailable, failure.ErrStoreUnavailable.Error())
 				c.Abort()
+				return
 			}
 			if exists {
 				c.Next()
@@ -118,7 +123,13 @@ func URLParser(mimetypeDetectorType string, processor *picfit.Processor) gin.Han
 			}
 		}
 
-		if value := c.Query("url"); value != "" {
+		value, err := picfit.SourceURL(c)
+		if err != nil {
+			c.String(http.StatusBadRequest, err.Error())
+			c.Abort()
+			return
+		}
+		if value != "" {
 			url, err := url.Parse(value)
 			if err != nil {
 				c.String(http.StatusBadRequest, fmt.Sprintf("URL %s is not valid", value))

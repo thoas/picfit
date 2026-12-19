@@ -60,12 +60,22 @@ type Options struct {
 	EnableClientHints bool `mapstructure:"enable_client_hints"`
 	// FallbackImage is displayed instead of a source that cannot be retrieved.
 	FallbackImage *FallbackImage `mapstructure:"fallback_image"`
+	// OnlyPresets refuses the requests whose parameters do not come from presets.
+	OnlyPresets bool `mapstructure:"only_presets"`
+	// CacheControl is the Cache-Control header of the images displayed, "must-revalidate" by default.
+	CacheControl string `mapstructure:"cache_control"`
+	// SignatureAlgorithms are the accepted signature algorithms (sha1, sha256), all by default.
+	SignatureAlgorithms []string `mapstructure:"signature_algorithms"`
+	// EnableInfo enables the /info endpoint, which returns the dimensions and format of a source.
+	EnableInfo bool `mapstructure:"enable_info"`
 }
 
 // FallbackImage is an image displayed when the source cannot be retrieved
 type FallbackImage struct {
 	// Path of the image on the local filesystem.
 	Path string
+	// URL of the image, downloaded at startup, when Path is empty.
+	URL string
 	// StatusCode of the response, 200 by default.
 	StatusCode int `mapstructure:"status_code"`
 }

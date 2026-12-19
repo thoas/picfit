@@ -124,7 +124,7 @@ func (b *Vips) Fit(ctx context.Context, dst io.Writer, img *imagefile.ImageFile,
 func (b *Vips) Flip(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
 	direction, ok := vipsFlipDirections[options.Position]
 	if !ok {
-		return fmt.Errorf("Invalid flip transformation, %s is not supported", options.Position)
+		return fmt.Errorf("%w: flip transformation %q is not supported", ErrInvalidOptions, options.Position)
 	}
 
 	return b.transform(ctx, dst, img, options, func(image *vips.Image) error {
@@ -136,7 +136,7 @@ func (b *Vips) Flip(ctx context.Context, dst io.Writer, img *imagefile.ImageFile
 func (b *Vips) Rotate(ctx context.Context, dst io.Writer, img *imagefile.ImageFile, options *Options) error {
 	angle, ok := vipsRotateAngles[options.Degree]
 	if !ok {
-		return fmt.Errorf("Invalid rotate transformation degree=%d is not supported", options.Degree)
+		return fmt.Errorf("%w: rotate transformation degree=%d is not supported", ErrInvalidOptions, options.Degree)
 	}
 
 	return b.transform(ctx, dst, img, options, func(image *vips.Image) error {

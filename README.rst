@@ -407,13 +407,15 @@ Parameters to call the picfit service are:
 
 .. code-block:: html
 
-    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}&focal={focal}&gravity={gravity}&extend={extend}&bg={bg}&dpr={dpr}&preset={preset}"
+    <img src="http://localhost:3001/{method}?url={url}&path={path}&w={width}&h={height}&upscale={upscale}&sig={sig}&op={operation}&fmt={format}&q={quality}&deg={degree}&pos={position}&filter={filter}&focal={focal}&gravity={gravity}&extend={extend}&bg={bg}&dpr={dpr}&preset={preset}&max_bytes={max_bytes}&filename={filename}&attachment={attachment}"
 
 - **path** - The filepath to load the image using your source storage
 - **operation** - The operation to perform, see Operations_
 - **sig** - The signature key which is the representation of your query string and your secret key, see Security_
 - **method** - The method to perform, see Methods_
 - **url** - The url of the image to generate (not required if ``path`` provided)
+- **url_b64** - The url of the image encoded in URL-safe base64, with or without padding, instead of ``url``:
+  the url does not need to be escaped in the query string, and proxies cannot alter it
 - **width** - The desired width of the image, if ``0`` is provided the service will calculate the ratio with ``height``
 - **height** - The desired height of the image, if ``0`` is provided the service will calculate the ratio with ``width``
 - **upscale** - If your image is smaller than your desired dimensions, the service will upscale it by default to fit your dimensions, you can disable this behavior by providing ``0``
@@ -428,6 +430,13 @@ Parameters to call the picfit service are:
 - **bg** - The color of the area added by ``extend``, ``RRGGBB`` or ``RRGGBBAA``
 - **dpr** - The device pixel ratio, between ``0`` and ``5``, which multiplies ``w`` and ``h``: ``w=100&dpr=2`` generates a 200 pixels wide image for high density screens, see also `Client Hints`_
 - **preset** - Named sets of parameters, separated by commas, see Presets_
+- **max_bytes** - The maximum size of the result in bytes: the quality is lowered until the result fits,
+  down to ``10``, for the JPEG, WebP, AVIF and JPEG XL outputs. When even the lowest quality is too large,
+  the smallest result is returned
+- **filename** - The file name of the ``Content-Disposition`` header of ``display``, without extension:
+  the extension of the output format is appended
+- **attachment** - ``1`` asks the browser to download the image (``Content-Disposition: attachment``)
+  instead of displaying it. ``filename`` and ``attachment`` are not part of the cache key
 
 To use this service, include the service url as replacement
 for your images, for example:
@@ -479,6 +488,7 @@ the result uses the ``fmt`` parameter or ``default_format`` (``png`` by default)
 - ``image/heic`` and ``image/heif``, photos of recent phones, they require the
   ``libheif-plugin-libde265`` package
 - ``image/tiff``
+- ``image/vnd.microsoft.icon`` (ICO), converted from its largest image, PNG or bitmap, with every backend
 - ``image/svg+xml``, rendered by librsvg which does not load external resources,
   once enabled in ``untrusted_formats``, see Backends_
 
@@ -535,6 +545,18 @@ A preset is a named set of parameters, written as a query string:
 - The signature of a signed request covers the ``preset`` parameter, not its content.
   The cache key covers the content: changing a preset generates new images.
 
+With ``only_presets``, a request can only have ``url`` or ``path``, ``preset``, ``sig`` and ``force``:
+the images generated are limited to the presets, even without signing the requests.
+
+.. code-block:: json
+
+    {
+      "options": {
+        "only_presets": true,
+        "presets": {"thumb": "op=thumbnail&w=200&h=200"}
+      }
+    }
+
 Client Hints
 ------------
 
@@ -583,6 +605,8 @@ and format, it is not stored and is served with ``Cache-Control: no-cache``.
     }
 
 - ``path`` is a file on the local filesystem, read at startup.
+- ``url`` is the url of the image when ``path`` is empty, downloaded once at startup.
+  Its format comes from its ``Content-Type``, or else from its extension.
 - ``status_code`` is the status of the response, ``200`` by default.
 
 A url refused by `Source URL restrictions`_ keeps its error, and ``get`` and ``redirect``
@@ -707,6 +731,20 @@ destination storage backend.
 A couple of headers (``Content-Type``, ``If-Modified-Since``) will be set
 to allow you to use an http cache system.
 
+The ``Cache-Control`` header is ``must-revalidate`` by default. Generated images do not change
+for a given url, so a CDN can keep them for long:
+
+.. code-block:: json
+
+    {
+      "options": {
+        "cache_control": "public, max-age=31536000, immutable"
+      }
+    }
+
+Identical requests received while their image is processed share this processing:
+the source is downloaded and transformed once. The processing stops when no request waits for it.
+
 
 Redirect
 --------
@@ -742,6 +780,51 @@ Expect the following result:
         "path":"cache/6/7/a661f8d197a42d21d0190d33e629e4.png",
         "url":"https://ds9xhxfkunhky.cloudfront.net/cache/6/7/a661f8d197a42d21d0190d33e629e4.png"
     }
+
+Info
+----
+
+Returns the dimensions, the format and the number of frames of a source without processing it,
+once enabled with ``enable_info``:
+
+.. code-block:: json
+
+    {
+      "options": {
+        "enable_info": true
+      }
+    }
+
+``http://localhost:3001/info?url=https://example.com/image.webp`` (or ``?path=...``) returns:
+
+.. code-block:: json
+
+    {
+        "width": 100,
+        "height": 75,
+        "format": "webp",
+        "mimetype": "image/webp",
+        "frames": 37,
+        "size": 175940
+    }
+
+The requests are signed like the other methods, the `Source URL restrictions`_ and
+``max_source_file_size`` apply.
+
+Errors
+------
+
+The expected errors are answered with a status, the unexpected ones with ``500`` and reported to Sentry.
+
+- ``400 Bad Request``: an invalid parameter, the response tells which one, or a source over a `Source limits`_
+- ``401 Unauthorized``: an invalid signature
+- ``404 Not Found``: the source does not exist
+- ``422 Unprocessable Entity``: the source cannot be decoded or transformed, or exceeds the maximum dimensions
+- ``502 Bad Gateway``: the source cannot be retrieved: network error, error status, unavailable storage
+- ``503 Service Unavailable``: the processing exceeded ``transform_timeout``, or the key/value store is unavailable
+- ``504 Gateway Timeout``: the source download exceeded ``source_timeout``
+
+A request whose client left before the response is logged with the ``499`` status.
 
 Upload
 ------
@@ -809,8 +892,19 @@ use the service, the application can require a request to provide a signature.
 To enable this feature, set the ``secret_key`` option in your config file.
 
 The signature is an hexadecimal digest generated from the client
-key and the query string using the HMAC-SHA1 message authentication code
-(MAC) algorithm.
+key and the query string using the HMAC-SHA256 or HMAC-SHA1 message authentication code
+(MAC) algorithm. Both are accepted by default, the length of the signature tells them apart
+(64 characters with SHA-256, 40 with SHA-1). ``signature_algorithms`` restricts them,
+for example once every client uses SHA-256:
+
+.. code-block:: json
+
+    {
+      "secret_key": "abcdef",
+      "options": {
+        "signature_algorithms": ["sha256"]
+      }
+    }
 
 The below python code provides an implementation example:
 
@@ -822,7 +916,7 @@ The below python code provides an implementation example:
     import urllib
 
     def sign(key, *args, **kwargs):
-        m = hmac.new(key, None, hashlib.sha1)
+        m = hmac.new(key, None, hashlib.sha256)
 
         for arg in args:
             if isinstance(arg, dict):
@@ -937,6 +1031,8 @@ use the command::
     Query String: w=100&h=100&op=resize
     Signature: 6f7a667559990dee9c30fb459b88c23776fad25e
     Signed Query String: w=100&h=100&op=resize&sig=6f7a667559990dee9c30fb459b88c23776fad25e
+
+``--algorithm=sha256`` signs with HMAC-SHA256.
 
 Error reporting
 ===============
@@ -1178,6 +1274,17 @@ Stats are disabled by default, you can enable them in your config.
 It will store various information about your web application (response time, status code count, etc.).
 
 To access these information, you can visit: http://localhost:3001/sys/stats
+
+Prometheus
+----------
+
+With ``enable_prometheus``, metrics are exposed on http://localhost:3001/metrics, among them:
+
+- ``picfit_stage_seconds{stage}``: the duration of each stage of a processing, ``fetch`` (source download),
+  ``check`` (header and limits), ``wait`` (concurrency limiter), ``transform`` and ``store``
+- ``picfit_operation_seconds{operation,backend,content_type}``: the duration of each operation
+- ``picfit_source_image_pixels{format}``: the size of the sources
+- ``picfit_coalesced_requests_total``: the requests which shared the processing of an identical request
 
 Health
 ------
