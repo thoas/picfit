@@ -1,12 +1,15 @@
 # syntax=docker/dockerfile:1
 
 # libvips is built from source: Debian trixie ships libvips 8.16, whose PNG
-# encoding is 1.7 times slower than 8.18.
+# encoding is 1.7 times slower than 8.18. It quantizes GIF colors with
+# quantizr, about 3 times faster than libimagequant.
 FROM debian:trixie AS vips
 LABEL stage=builder
 
 ARG VIPS_VERSION=8.18.8
 ARG VIPS_SHA256=7871fc98498d90879d866b7de46cb52209dc859de7662dd6f596e7b0ff95014b
+ARG QUANTIZR_VERSION=1.4.3
+ARG QUANTIZR_COMMIT=cfb26aaf3039ac1179d42a66cc7988c8c6feeba9
 
 # The apt cache is kept between builds instead of being deleted.
 # libvips reads PNG with libspng, faster than libpng.
@@ -17,7 +20,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && apt-get install -y --no-install-recommends \
         build-essential \
         ca-certificates \
+        cargo \
+        cargo-c \
         curl \
+        git \
         meson \
         ninja-build \
         pkg-config \
@@ -28,7 +34,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         libglib2.0-dev \
         libheif-dev \
         libhwy-dev \
-        libimagequant-dev \
         libjpeg62-turbo-dev \
         libjxl-dev \
         liblcms2-dev \
@@ -36,6 +41,22 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         libspng-dev \
         libtiff-dev \
         libwebp-dev
+
+# quantizr has no Rust dependency: it builds offline. The tag is checked
+# against its commit. The cbindgen of Debian's cargo-c writes an empty C header
+# from the #[unsafe(no_mangle)] exports of the 2024 edition: they are written
+# #[no_mangle], in the 2021 edition, which compiles to the same library.
+RUN git clone --depth 1 --branch v${QUANTIZR_VERSION} \
+        https://github.com/DarthSim/quantizr.git /tmp/quantizr \
+    && cd /tmp/quantizr \
+    && test "$(git rev-parse HEAD)" = "${QUANTIZR_COMMIT}" \
+    && sed -i 's/^edition = "2024"/edition = "2021"/' Cargo.toml \
+    && sed -i 's/#\[unsafe(no_mangle)\]/#[no_mangle]/' src/capi.rs \
+    && grep -q quantizr_new_options src/capi.rs \
+    && cargo cinstall --release --offline --prefix=/usr/local --libdir=lib \
+    && grep -q quantizr_new_options /usr/local/include/quantizr/quantizr.h \
+    && ldconfig \
+    && rm -rf /tmp/quantizr /root/.cargo
 
 # Loaders not designed for untrusted input are not built (magick, pdf, openslide...),
 # the formats picfit reads are linked in libvips instead of being loaded as modules.
@@ -53,6 +74,8 @@ RUN curl -fsSL -o /tmp/vips.tar.xz \
         -Dexamples=false \
         -Dintrospection=disabled \
         -Dmodules=disabled \
+        -Dimagequant=disabled \
+        -Dquantizr=enabled \
         -Dcfitsio=disabled \
         -Dfftw=disabled \
         -Dmagick=disabled \
@@ -109,7 +132,6 @@ RUN apt-get update \
         libheif-plugin-dav1d \
         libheif-plugin-libde265 \
         libhwy1t64 \
-        libimagequant0 \
         libjpeg62-turbo \
         libjxl0.11 \
         liblcms2-2 \
@@ -121,7 +143,7 @@ RUN apt-get update \
         libwebpmux3 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=vips /usr/local/lib/libvips.so.42* /usr/local/lib/
+COPY --from=vips /usr/local/lib/libvips.so.42* /usr/local/lib/libquantizr.so* /usr/local/lib/
 RUN ldconfig
 
 # Limits glibc malloc arenas, libvips threads otherwise fragment the memory
