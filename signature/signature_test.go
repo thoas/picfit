@@ -49,3 +49,36 @@ func TestAppendSignRaw(t *testing.T) {
 		t.Errorf("An invalid query string should fail")
 	}
 }
+
+func TestSHA256(t *testing.T) {
+	qs := AppendSignWith(SHA256, "abcdef", "x=1&y=2&z=3")
+	sig := SignWith(SHA256, "abcdef", "x=1&y=2&z=3")
+	if len(sig) != 64 {
+		t.Fatalf("expected a 64 characters signature, got %q", sig)
+	}
+
+	for _, tt := range []struct {
+		name       string
+		qs         string
+		algorithms []Algorithm
+		valid      bool
+	}{
+		{"sha256", qs, Algorithms, true},
+		{"sha256 only", qs, []Algorithm{SHA256}, true},
+		{"sha256 refused", qs, []Algorithm{SHA1}, false},
+		{"sha1 refused", AppendSign("abcdef", "x=1&y=2&z=3"), []Algorithm{SHA256}, false},
+		{"wrong key", AppendSignWith(SHA256, "other", "x=1&y=2&z=3"), Algorithms, false},
+		{"wrong length", "x=1&y=2&z=3&sig=" + sig[:50], Algorithms, false},
+		{"no signature", "x=1&y=2&z=3", Algorithms, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := VerifySignWith("abcdef", tt.qs, tt.algorithms); got != tt.valid {
+				t.Errorf("expected %v, got %v", tt.valid, got)
+			}
+		})
+	}
+
+	if _, err := ParseAlgorithms([]string{"md5"}); err == nil {
+		t.Error("expected an error for an unknown algorithm")
+	}
+}

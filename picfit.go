@@ -3,9 +3,11 @@ package picfit
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -91,16 +93,13 @@ func NewProcessor(ctx context.Context, cfg *config.Config) (*Processor, error) {
 	}
 	processor.maxSourceFileSize = cfg.Options.MaxSourceFileSize
 	processor.maxAnimationFrames = cfg.Options.MaxAnimationFrames
-	if fallback := cfg.Options.FallbackImage; fallback != nil && fallback.Path != "" {
-		if _, ok := image.Extensions[mime.TypeByExtension(filepath.Ext(fallback.Path))]; !ok {
-			return nil, fmt.Errorf("options.fallback_image: unsupported image format %q", filepath.Ext(fallback.Path))
-		}
-		data, err := os.ReadFile(fallback.Path)
+	if fallback := cfg.Options.FallbackImage; fallback != nil && (fallback.Path != "" || fallback.URL != "") {
+		data, name, err := loadFallbackImage(ctx, fallback, cfg.Options.DefaultUserAgent)
 		if err != nil {
 			return nil, fmt.Errorf("options.fallback_image: %w", err)
 		}
 		processor.fallbackImage = data
-		processor.fallbackName = filepath.Base(fallback.Path)
+		processor.fallbackName = name
 		processor.fallbackStatus = fallback.StatusCode
 		if processor.fallbackStatus == 0 {
 			processor.fallbackStatus = http.StatusOK
@@ -111,3 +110,55 @@ func NewProcessor(ctx context.Context, cfg *config.Config) (*Processor, error) {
 	}
 	return processor, nil
 }
+
+// loadFallbackImage reads the fallback image from its path, or downloads it from its url.
+// It returns the image and a file name whose extension gives its format.
+func loadFallbackImage(ctx context.Context, fallback *config.FallbackImage, userAgent string) ([]byte, string, error) {
+	if fallback.Path != "" {
+		name := filepath.Base(fallback.Path)
+		if _, ok := image.Extensions[mime.TypeByExtension(filepath.Ext(name))]; !ok {
+			return nil, "", fmt.Errorf("unsupported image format %q", filepath.Ext(name))
+		}
+		data, err := os.ReadFile(fallback.Path)
+		return data, name, err
+	}
+
+	u, err := url.Parse(fallback.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, "", fmt.Errorf("invalid url %q", fallback.URL)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, "", err
+	}
+	// the url comes from the configuration: the fetch policy of the user urls does not apply
+	resp, err := httppkg.NewClient(httppkg.WithUserAgent(userAgent)).Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("%s returned status %d", fallback.URL, resp.StatusCode)
+	}
+
+	// the format comes from the Content-Type, or else from the extension of the url
+	contentType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	extension, ok := image.Extensions[contentType]
+	if !ok {
+		extension, ok = image.Extensions[mime.TypeByExtension(filepath.Ext(u.Path))]
+	}
+	if !ok {
+		return nil, "", fmt.Errorf("unsupported image format %q", resp.Header.Get("Content-Type"))
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFallbackImageSize+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) > maxFallbackImageSize {
+		return nil, "", fmt.Errorf("image is larger than %d bytes", maxFallbackImageSize)
+	}
+	return data, "fallback." + extension, nil
+}
+
+// maxFallbackImageSize is the maximum size of a fallback image downloaded at startup.
+const maxFallbackImageSize = 20 << 20

@@ -118,7 +118,7 @@ func drawVipsPosForeground(bg *vips.Image, foregrounds []*vips.Image, options *O
 	x0, y0, x1, y1 := flatPosition(bg.Width(), bg.Height(), options.Position)
 	width, height := x1-x0, y1-y0
 	if width < 0 || height < 0 {
-		return fmt.Errorf("Invalid flat position %s", options.Position)
+		return fmt.Errorf("%w: flat position %s", ErrInvalidOptions, options.Position)
 	}
 	if width == 0 || height == 0 {
 		return nil

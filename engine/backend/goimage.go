@@ -96,7 +96,7 @@ func (e *GoImage) Rotate(ctx context.Context, dst io.Writer, img *imagefile.Imag
 
 	transform, ok := rotateTransformations[deg]
 	if !ok {
-		return fmt.Errorf("Invalid rotate transformation degree=%d is not supported", deg)
+		return fmt.Errorf("%w: rotate transformation degree=%d is not supported", ErrInvalidOptions, deg)
 	}
 
 	return encode(dst, transform(image), options.Format, options.Quality)
@@ -112,7 +112,7 @@ func (e *GoImage) Flip(ctx context.Context, dst io.Writer, img *imagefile.ImageF
 
 	transform, ok := flipTransformations[pos]
 	if !ok {
-		return fmt.Errorf("Invalid flip transformation, %s is not supported", pos)
+		return fmt.Errorf("%w: flip transformation %q is not supported", ErrInvalidOptions, pos)
 	}
 
 	return encode(dst, transform(image), options.Format, options.Quality)

@@ -19,6 +19,7 @@ import (
 	"github.com/thoas/picfit/config"
 	"github.com/thoas/picfit/failure"
 	"github.com/thoas/picfit/middleware"
+	"github.com/thoas/picfit/signature"
 	"github.com/thoas/stats"
 )
 
@@ -49,10 +50,21 @@ func (s *HTTPServer) Init() error {
 	if err != nil {
 		return fmt.Errorf("options.presets: %w", err)
 	}
+	if s.config.Options.OnlyPresets && len(presets) == 0 {
+		return fmt.Errorf("options.only_presets: no preset is configured")
+	}
+	algorithms, err := signature.ParseAlgorithms(s.config.Options.SignatureAlgorithms)
+	if err != nil {
+		return fmt.Errorf("options.signature_algorithms: %w", err)
+	}
+	cacheControl := s.config.Options.CacheControl
+	if cacheControl == "" {
+		cacheControl = defaultCacheControl
+	}
 
 	var (
 		router    = gin.New()
-		handlers  = &handlers{s.processor}
+		handlers  = &handlers{processor: s.processor, cacheControl: cacheControl}
 		endpoints = []endpoint{
 			{
 				pattern: "redirect",
@@ -152,8 +164,12 @@ func (s *HTTPServer) Init() error {
 			middleware.ParametersParser(),
 			middleware.FormatNegotiator(s.config.Engine.AutoFormats, s.config.Engine.Format),
 			middleware.KeyParser(),
-			middleware.Security(s.config.SecretKey),
-			middleware.ParametersExpander(presets, s.config.Options.EnableClientHints),
+			middleware.Security(s.config.SecretKey, algorithms),
+			middleware.ParametersExpander(middleware.ExpanderOptions{
+				Presets:     presets,
+				ClientHints: s.config.Options.EnableClientHints,
+				OnlyPresets: s.config.Options.OnlyPresets,
+			}),
 			middleware.URLParser(s.config.Options.MimetypeDetector, s.processor),
 			middleware.OperationParser(),
 			middleware.RestrictSizes(s.config.Options.AllowedSizes),
@@ -168,6 +184,14 @@ func (s *HTTPServer) Init() error {
 		}
 	}
 
+	if s.config.Options.EnableInfo {
+		router.GET("/info",
+			middleware.ParametersParser(),
+			middleware.KeyParser(),
+			middleware.Security(s.config.SecretKey, algorithms),
+			failure.Handle(handlers.info))
+	}
+
 	if s.config.Options.EnableUpload {
 		router.POST("/upload",
 			restrictIPAddresses,
@@ -179,7 +203,7 @@ func (s *HTTPServer) Init() error {
 			restrictIPAddresses,
 			middleware.ParametersParser(),
 			middleware.KeyParser(),
-			middleware.ParametersExpander(presets, false),
+			middleware.ParametersExpander(middleware.ExpanderOptions{Presets: presets}),
 			failure.Handle(handlers.delete))
 	}
 

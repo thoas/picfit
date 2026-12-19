@@ -27,8 +27,8 @@ HTTP cache such as a CDN or [Varnish](https://varnish-cache.org/).
 
 - **Operations**: resize, thumbnail (with focal point and smart crop), fit with
   padding, flip, rotate, blur, overlays, chainable in a single request.
-- **Formats**: JPEG, PNG, GIF, WebP, AVIF, BMP and JPEG XL output; HEIC, TIFF
-  and SVG input; animated GIF and WebP are preserved.
+- **Formats**: JPEG, PNG, GIF, WebP, AVIF, BMP and JPEG XL output; HEIC, TIFF,
+  ICO and SVG input; animated GIF and WebP are preserved.
 - **Responsive images**: automatic format negotiation (`Accept` header),
   device pixel ratio and Client Hints.
 - **Fast backends**: [libvips](https://www.libvips.org/), pure Go and gifsicle.
@@ -36,9 +36,9 @@ HTTP cache such as a CDN or [Varnish](https://varnish-cache.org/).
   Storage, through [gostorages](https://github.com/ulule/gostorages).
 - **Key/value stores**: in-memory cache, Redis, Redis Cluster and Redis with
   replicas, through [gokvstores](https://github.com/ulule/gokvstores).
-- **Security**: signed URLs, SSRF protection, source size and dimension limits,
+- **Security**: signed URLs (HMAC-SHA256 or SHA-1), SSRF protection, source size and dimension limits,
   allowed sizes, IP restrictions.
-- **Operations-friendly**: Prometheus metrics, Sentry, pprof, health checks,
+- **Operations-friendly**: Prometheus metrics, explicit error statuses, Sentry, pprof, health checks,
   configuration by file or environment variables.
 
 ## Table of contents
@@ -308,9 +308,11 @@ destination storage by default, for instance a read replica).
 | `PICFIT_OPTIONS_ENABLE_STATS`                        | `options.enable_stats`                        | Enables `/sys/stats`                                                        |
 | `PICFIT_OPTIONS_ENABLE_HEALTH`                       | `options.enable_health`                       | Enables `/sys/health`                                                       |
 | `PICFIT_OPTIONS_ENABLE_PROMETHEUS`                   | `options.enable_prometheus`                   | Enables `/metrics`                                                          |
+| `PICFIT_OPTIONS_ENABLE_INFO`                         | `options.enable_info`                         | Enables [`/info`](#info)                                                    |
 | `PICFIT_OPTIONS_ENABLE_PPROF`                        | `options.enable_pprof`                        | Enables `/debug/pprof/`                                                     |
 | `PICFIT_OPTIONS_ENABLE_CLIENT_HINTS`                 | `options.enable_client_hints`                 | Reads the [Client Hints](#client-hints)                                     |
 | `PICFIT_OPTIONS_PRESETS`                             | `options.presets`                             | [Presets](#presets), JSON object: `'{"thumb": "op=thumbnail&w=200&h=200"}'` |
+| `PICFIT_OPTIONS_ONLY_PRESETS`                        | `options.only_presets`                        | Limits the requests to the [presets](#presets)                              |
 | `PICFIT_OPTIONS_ALLOWED_SIZES`                       | `options.allowed_sizes`                       | [Allowed sizes](#allowed-sizes), JSON list                                  |
 | `PICFIT_OPTIONS_ALLOWED_IP_ADDRESSES`                | `options.allowed_ip_addresses`                | [IP addresses](#ip-address-restriction) allowed on the admin endpoints      |
 | `PICFIT_OPTIONS_ALLOWED_SOURCE_HOSTS`                | `options.allowed_source_hosts`                | [Hosts](#source-url-restrictions) a `url` can point to                      |
@@ -325,7 +327,10 @@ destination storage by default, for instance a read replica).
 | `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT`            | `options.max_processor_concurrent`            | Maximum number of [concurrent operations](#concurrency-limiter)             |
 | `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT_OPERATIONS` | `options.max_processor_concurrent_operations` | Operations concerned, e.g. `resize,thumbnail,fit`                           |
 | `PICFIT_OPTIONS_FALLBACK_IMAGE_PATH`                 | `options.fallback_image.path`                 | [Fallback image](#fallback-image)                                           |
+| `PICFIT_OPTIONS_FALLBACK_IMAGE_URL`                  | `options.fallback_image.url`                  | URL of the fallback image, downloaded at startup                            |
 | `PICFIT_OPTIONS_FALLBACK_IMAGE_STATUS_CODE`          | `options.fallback_image.status_code`          | Status of the fallback image response, `200` by default                     |
+| `PICFIT_OPTIONS_CACHE_CONTROL`                       | `options.cache_control`                       | [`Cache-Control`](#display) of `display`, `must-revalidate` by default      |
+| `PICFIT_OPTIONS_SIGNATURE_ALGORITHMS`                | `options.signature_algorithms`                | [Signature algorithms](#request-signing) accepted: `sha256,sha1` by default |
 | `PICFIT_OPTIONS_MIMETYPE_DETECTOR`                   | `options.mimetype_detector`                   | `extension` (default), `sniff` or `fastimage`                               |
 | `PICFIT_OPTIONS_DEFAULT_USER_AGENT`                  | `options.default_user_agent`                  | `User-Agent` used to fetch sources                                          |
 
@@ -536,6 +541,7 @@ http://localhost:3001/{method}?url={url}&path={path}&op={operation}&w={width}&h=
 | --------- | ------------------------------------------------------------------------------------------------------------------- |
 | `method`  | `display`, `redirect` or `get`, see [Methods](#methods)                                                             |
 | `url`     | URL of the source image (not required when `path` is given)                                                        |
+| `url_b64` | URL of the source image in URL-safe base64, with or without padding, instead of `url`: it needs no escaping and proxies cannot alter it |
 | `path`    | Path of the source image in the source storage                                                                     |
 | `op`      | Operation to perform, see [Operations](#operations)                                                                 |
 | `w`       | Width; with `0` the ratio is computed from `h`                                                                     |
@@ -552,6 +558,9 @@ http://localhost:3001/{method}?url={url}&path={path}&op={operation}&w={width}&h=
 | `bg`      | Color of the padding added by `extend`: `RRGGBB` or `RRGGBBAA`                                                     |
 | `dpr`     | Device pixel ratio, between `0` and `5`, which multiplies `w` and `h`: `w=100&dpr=2` returns a 200 pixels wide image |
 | `preset`  | Named sets of parameters, separated by commas, see [Presets](#presets)                                             |
+| `max_bytes` | Maximum size of the result in bytes: the quality is lowered until the result fits, down to `10`, for JPEG, WebP, AVIF and JPEG XL. When even the lowest quality is too large, the smallest result is returned |
+| `filename` | File name of the `Content-Disposition` header of `display`, without extension: the extension of the output format is appended |
+| `attachment` | `1` asks the browser to download the image (`Content-Disposition: attachment`) instead of displaying it. `filename` and `attachment` are not part of the cache key |
 | `sig`     | Signature of the query string, see [Request signing](#request-signing)                                             |
 
 ### Source storage
@@ -609,6 +618,19 @@ A preset is a named set of parameters, written as a query string:
   content. The cache key covers the content: changing a preset generates new
   images.
 
+With `only_presets`, a request can only have `url` (or `url_b64`) or `path`,
+`preset`, `sig`, `force`, `filename` and `attachment`: the images generated are
+limited to the presets, even without signing the requests.
+
+```json
+{
+  "options": {
+    "only_presets": true,
+    "presets": {"thumb": "op=thumbnail&w=200&h=200"}
+  }
+}
+```
+
 ### Client Hints
 
 With `enable_client_hints`, picfit reads the
@@ -654,6 +676,9 @@ with `Cache-Control: no-cache`.
 ```
 
 - `path` is a file on the local file system, read at startup.
+- `url` is the URL of the image when `path` is empty, downloaded once at
+  startup. Its format comes from its `Content-Type`, or else from its
+  extension.
 - `status_code` is the status of the response, `200` by default.
 
 A URL refused by the [source URL restrictions](#source-url-restrictions) keeps
@@ -850,6 +875,21 @@ Returns the image, for use in an `img` tag. The generated image is stored
 asynchronously in the destination storage. `Content-Type` and
 `Last-Modified` headers are set so that the response can be cached.
 
+The `Cache-Control` header is `must-revalidate` by default. Generated images
+do not change for a given URL, so a CDN can keep them for long:
+
+```json
+{
+  "options": {
+    "cache_control": "public, max-age=31536000, immutable"
+  }
+}
+```
+
+Identical requests received while their image is processed share this
+processing: the source is downloaded and transformed once. The processing
+stops when no request waits for it.
+
 ### Redirect
 
 Generates the image synchronously, then redirects to it. The first request is
@@ -870,6 +910,37 @@ Generates the image synchronously, then returns its information:
 
 `url` is only returned when the destination storage has a `base_url`.
 
+### Info
+
+Returns the dimensions, the format and the number of frames of a source
+without processing it, once enabled with `enable_info`:
+
+```json
+{
+  "options": {
+    "enable_info": true
+  }
+}
+```
+
+`http://localhost:3001/info?url=https://example.com/image.webp` (or
+`?path=...`) returns:
+
+```json
+{
+  "width": 100,
+  "height": 75,
+  "format": "webp",
+  "mimetype": "image/webp",
+  "frames": 37,
+  "size": 175940
+}
+```
+
+Requests are signed like the other methods; the
+[source URL restrictions](#source-url-restrictions) and
+`max_source_file_size` apply.
+
 ### Upload
 
 `POST /upload` stores a file in the source storage. It is disabled by
@@ -879,6 +950,24 @@ default, see [Upload](#upload-1).
 
 `DELETE /{path}` deletes an image. It is disabled by default, see
 [Deletion](#deletion).
+
+### Errors
+
+Expected errors are answered with a status, unexpected ones with `500` and
+reported to [Sentry](#sentry).
+
+| Status                     | Cause                                                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `400 Bad Request`          | An invalid parameter (the response tells which one), or a source over the [source limits](#source-limits) |
+| `401 Unauthorized`         | An invalid signature                                                                                       |
+| `404 Not Found`            | The source does not exist                                                                                  |
+| `422 Unprocessable Entity` | The source cannot be decoded or transformed, or exceeds the maximum dimensions                             |
+| `502 Bad Gateway`          | The source cannot be retrieved: network error, error status, unavailable storage                           |
+| `503 Service Unavailable`  | The processing exceeded `transform_timeout`, or the key/value store is unavailable                         |
+| `504 Gateway Timeout`      | The source download exceeded `source_timeout`                                                              |
+
+A request whose client left before the response is logged with the `499`
+status.
 
 ## Formats
 
@@ -893,6 +982,7 @@ default, see [Upload](#upload-1).
 | JPEG XL    | `jxl`          |  ✓   |   ✓   | `vips` backend, enabled in `untrusted_formats`              |
 | HEIC, HEIF |                |  ✓   |       | `vips` backend, requires `libheif-plugin-libde265`          |
 | TIFF       |                |  ✓   |       | `vips` backend                                              |
+| ICO        |                |  ✓   |       | Converted from its largest image, PNG or bitmap, every backend |
 | SVG        |                |  ✓   |       | `vips` backend, enabled in `untrusted_formats`; no external resources loaded |
 
 Formats picfit cannot write are converted to the `fmt` parameter, or to
@@ -1014,9 +1104,23 @@ so picfit blocks them unless they are listed in `untrusted_formats`:
 ### Request signing
 
 To prevent third parties from using your picfit instance, set `secret_key`:
-every request must then carry a `sig` parameter, the hexadecimal HMAC-SHA1 of
-the query string (without the leading `?` and without `sig`) with your secret
-key. Parameters are sorted by key and URL-encoded.
+every request must then carry a `sig` parameter, the hexadecimal HMAC-SHA256
+or HMAC-SHA1 of the query string (without the leading `?` and without `sig`)
+with your secret key. Parameters are sorted by key and URL-encoded.
+
+Both algorithms are accepted by default; the length of the signature tells
+them apart (64 characters with SHA-256, 40 with SHA-1).
+`signature_algorithms` restricts them, for example once every client uses
+SHA-256:
+
+```json
+{
+  "secret_key": "abcdef",
+  "options": {
+    "signature_algorithms": ["sha256"]
+  }
+}
+```
 
 ```python
 import hashlib
@@ -1026,12 +1130,12 @@ from urllib.parse import urlencode
 
 def signed_query(key: str, params: dict) -> str:
     query = urlencode(sorted(params.items()), doseq=True)
-    sig = hmac.new(key.encode(), query.encode(), hashlib.sha1).hexdigest()
+    sig = hmac.new(key.encode(), query.encode(), hashlib.sha256).hexdigest()
     return f"{query}&sig={sig}"
 
 
 print(signed_query("abcdef", {"w": 100, "h": 100, "op": "resize"}))
-# h=100&op=resize&w=100&sig=954eec9dfa9390f8f4264e15bb95f5f54e6fe953
+# h=100&op=resize&w=100&sig=7d368693e947cafa685d33374a27763aa144954db5bd98fa4797fd92ca0eb312
 ```
 
 To check your implementation, use the `signature` command:
@@ -1042,6 +1146,8 @@ Query String: w=100&h=100&op=resize
 Signature: 954eec9dfa9390f8f4264e15bb95f5f54e6fe953
 Signed Query String: w=100&h=100&op=resize&sig=954eec9dfa9390f8f4264e15bb95f5f54e6fe953
 ```
+
+`--algorithm=sha256` signs with HMAC-SHA256.
 
 The order of the parameters in the URL does not matter: the signature is
 always computed on the parameters sorted by key.
@@ -1273,6 +1379,17 @@ These options are set under `options`:
   }
 }
 ```
+
+Among the Prometheus metrics:
+
+- `picfit_stage_seconds{stage}`: the duration of each stage of a processing,
+  `fetch` (source download), `check` (header and limits), `wait` (concurrency
+  limiter), `transform` and `store`
+- `picfit_operation_seconds{operation,backend,content_type}`: the duration of
+  each operation
+- `picfit_source_image_pixels{format}`: the size of the sources
+- `picfit_coalesced_requests_total`: the requests which shared the processing
+  of an identical request
 
 With pprof enabled:
 

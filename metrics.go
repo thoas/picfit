@@ -1,6 +1,8 @@
 package picfit
 
 import (
+	"time"
+
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -9,7 +11,18 @@ var defaultMetrics = newMetrics()
 type metrics struct {
 	histogram    *prometheus.HistogramVec
 	sourcePixels *prometheus.HistogramVec
+	stageSeconds *prometheus.HistogramVec
+	coalesced    prometheus.Counter
 }
+
+// processing stages measured by picfit_stage_seconds
+const (
+	stageFetch     = "fetch"
+	stageCheck     = "check"
+	stageWait      = "wait"
+	stageTransform = "transform"
+	stageStore     = "store"
+)
 
 func newMetrics() *metrics {
 	return &metrics{
@@ -26,9 +39,27 @@ func newMetrics() *metrics {
 			},
 			[]string{"format"},
 		),
+		stageSeconds: prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Name: "picfit_stage_seconds",
+				Help: "Duration of the stages of an image processing: fetch (source download), " +
+					"check (header and limits), wait (concurrency limiter), transform, store",
+				Buckets: prometheus.ExponentialBuckets(0.001, 2.5, 12),
+			},
+			[]string{"stage"},
+		),
+		coalesced: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "picfit_coalesced_requests_total",
+			Help: "Requests served by the processing of an identical request received at the same time",
+		}),
 	}
 }
 
+func observeStage(stage string, start time.Time) {
+	defaultMetrics.stageSeconds.WithLabelValues(stage).Observe(time.Since(start).Seconds())
+}
+
 func init() {
-	prometheus.MustRegister(defaultMetrics.histogram, defaultMetrics.sourcePixels)
+	prometheus.MustRegister(defaultMetrics.histogram, defaultMetrics.sourcePixels,
+		defaultMetrics.stageSeconds, defaultMetrics.coalesced)
 }

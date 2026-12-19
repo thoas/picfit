@@ -51,7 +51,7 @@ func (p *Processor) NewParameters(ctx context.Context, input *image.ImageFile, q
 
 	if ok {
 		if _, ok := engine.ContentTypes[format]; !ok {
-			return nil, fmt.Errorf("Unknown format %s", format)
+			return nil, invalidParameter(constants.FormatParamName, fmt.Sprintf("unknown format %q", format))
 		}
 
 	}
@@ -135,7 +135,7 @@ func (p *Processor) NewParameters(ctx context.Context, input *image.ImageFile, q
 	}, nil
 }
 
-func (p Processor) NewEngineOperationFromQuery(ctx context.Context, op string) (*engine.EngineOperation, error) {
+func (p *Processor) NewEngineOperationFromQuery(ctx context.Context, op string) (*engine.EngineOperation, error) {
 	params := make(map[string]any)
 	var imagePaths []string
 	for p := range strings.SplitSeq(op, " ") {
@@ -178,7 +178,7 @@ func (p Processor) NewEngineOperationFromQuery(ctx context.Context, op string) (
 	}, nil
 }
 
-func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, qs map[string]any) (*backend.Options, error) {
+func (p *Processor) newBackendOptionsFromParameters(operation engine.Operation, qs map[string]any) (*backend.Options, error) {
 	var (
 		err     error
 		quality = p.engine.DefaultQuality
@@ -191,24 +191,20 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 	q, ok := qs["q"].(string)
 	if ok {
 		quality, err = strconv.Atoi(q)
-		if err != nil {
-			return nil, err
-		}
-
-		if quality > 100 {
-			return nil, failure.ErrQuality
+		if err != nil || quality < 0 || quality > 100 {
+			return nil, invalidParameter("q", failure.ErrQuality.Error())
 		}
 	}
 
 	position, ok := qs["pos"].(string)
 	if !ok && operation == engine.Flip {
-		return nil, fmt.Errorf("Parameter \"pos\" not found in query string")
+		return nil, invalidParameter("pos", "required by the flip operation")
 	}
 
 	stick, ok := qs["stick"].(string)
 	if ok {
 		if !slices.Contains(constants.StickPositions, stick) {
-			return nil, fmt.Errorf("parameter \"stick\" has wrong value. Available values are: %v", constants.StickPositions)
+			return nil, invalidParameter("stick", fmt.Sprintf("available values are: %v", constants.StickPositions))
 		}
 	}
 
@@ -217,28 +213,28 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 	if deg, ok := qs["deg"].(string); ok {
 		degree, err = strconv.Atoi(deg)
 		if err != nil {
-			return nil, err
+			return nil, invalidParameter("deg", "should be an integer")
 		}
 	}
 
 	if up, ok := qs["upscale"].(string); ok {
 		upscale, err = strconv.ParseBool(up)
 		if err != nil {
-			return nil, err
+			return nil, invalidParameter("upscale", "should be a boolean")
 		}
 	}
 
 	if w, ok := qs["w"].(string); ok {
 		width, err = strconv.Atoi(w)
-		if err != nil {
-			return nil, err
+		if err != nil || width < 0 {
+			return nil, invalidParameter("w", "should be a positive integer")
 		}
 	}
 
 	if h, ok := qs["h"].(string); ok {
 		height, err = strconv.Atoi(h)
-		if err != nil {
-			return nil, err
+		if err != nil || height < 0 {
+			return nil, invalidParameter("h", "should be a positive integer")
 		}
 	}
 
@@ -252,7 +248,7 @@ func (p Processor) newBackendOptionsFromParameters(operation engine.Operation, q
 
 	filter, ok := qs["filter"].(string)
 	if ok && !slices.Contains(constants.Filters, filter) {
-		return nil, fmt.Errorf("parameter \"filter\" has wrong value. Available values are: %v", constants.Filters)
+		return nil, invalidParameter("filter", fmt.Sprintf("available values are: %v", constants.Filters))
 	}
 
 	gravity, ok := qs["gravity"].(string)
@@ -312,5 +308,5 @@ func parseDPR(value string) (float64, error) {
 
 // invalidParameter is answered with a 400 Bad Request.
 func invalidParameter(name, message string) error {
-	return binding.Errors{binding.NewError([]string{name}, "invalid parameter", message)}
+	return binding.Errors{binding.NewError([]string{name}, "invalid parameter", fmt.Sprintf("%s: %s", name, message))}
 }

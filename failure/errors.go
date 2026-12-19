@@ -29,4 +29,23 @@ var (
 
 	// ErrFileMaxFrames is an error when an animated source has too many frames
 	ErrFileMaxFrames = errors.New("Maximum of animation frames exceeded")
+
+	// ErrSourceUnavailable is an error when the source cannot be retrieved: network error,
+	// error status of the source url, unavailable source storage. Answered with 502.
+	ErrSourceUnavailable = errors.New("Source image cannot be retrieved")
+
+	// ErrSourceTimeout is an error when the source takes too long to retrieve. Answered with 504.
+	ErrSourceTimeout = errors.New("Source image retrieval timed out")
+
+	// ErrUnprocessableImage is an error when the source cannot be decoded or transformed. Answered with 422.
+	ErrUnprocessableImage = errors.New("Image cannot be processed")
+
+	// ErrTransformTimeout is an error when the processing exceeds transform_timeout. Answered with 503.
+	ErrTransformTimeout = errors.New("Image processing timed out")
+
+	// ErrStoreUnavailable is an error when the key/value store cannot be reached. Answered with 503.
+	ErrStoreUnavailable = errors.New("Store is unavailable")
 )
+
+// StatusClientClosedRequest is the status logged when the client leaves before the response.
+const StatusClientClosedRequest = 499
