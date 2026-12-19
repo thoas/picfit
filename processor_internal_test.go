@@ -2,6 +2,7 @@ package picfit
 
 import (
 	"bytes"
+	"context"
 	imagepkg "image"
 	"image/png"
 	"io"
@@ -128,5 +129,48 @@ func TestOperationsAttrs(t *testing.T) {
 	}
 	if want := "thumbnail(width:40 height:40 quality:100 upscale:true) | flip"; got["options"] != want {
 		t.Fatalf("options = %q, want %q", got["options"], want)
+	}
+}
+
+func TestDefaultQualityPerFormat(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Engine.Quality = 80
+	cfg.Engine.JpegQuality = 90
+	cfg.Engine.WebpQuality = 70
+	processor, err := NewProcessor(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		qs      map[string]any
+		quality int
+	}{
+		{map[string]any{"op": "resize", "w": "10"}, 90},
+		{map[string]any{"op": "resize", "w": "10", "fmt": "webp"}, 70},
+		{map[string]any{"op": "resize", "w": "10", "fmt": "avif"}, 80},
+		{map[string]any{"op": "resize", "w": "10", "q": "50"}, 50},
+		{map[string]any{"op": []string{"op:resize w:10", "op:flip pos:h"}, "fmt": "webp"}, 70},
+		{map[string]any{"op": []string{"op:resize w:10 q:40"}}, 40},
+	} {
+		input := &image.ImageFile{Filepath: "photo.jpg", Headers: map[string]string{}}
+		parameters, err := processor.NewParameters(context.Background(), input, tc.qs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, operation := range parameters.operations {
+			if operation.Options.Quality != tc.quality {
+				t.Errorf("%v: quality = %d, want %d", tc.qs, operation.Options.Quality, tc.quality)
+			}
+		}
+	}
+}
+
+func TestNewProcessorValidatesEngine(t *testing.T) {
+	cfg := config.DefaultConfig()
+	effort := 12
+	cfg.Engine.AvifEffort = &effort
+	if _, err := NewProcessor(context.Background(), cfg); err == nil {
+		t.Fatal("an avif_effort of 12 is accepted")
 	}
 }

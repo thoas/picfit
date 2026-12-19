@@ -283,11 +283,11 @@ destination storage by default, for instance a read replica).
 | `PICFIT_ENGINE_DEFAULT_FORMAT`                | `engine.default_format`                  | Format of the sources picfit cannot write, `png` by default            |
 | `PICFIT_ENGINE_AUTO_FORMATS`                  | `engine.auto_formats`                    | [Automatic formats](#automatic-format), e.g. `avif,webp`               |
 | `PICFIT_ENGINE_QUALITY`                       | `engine.quality`                         | Quality, `95` by default                                               |
-| `PICFIT_ENGINE_JPEG_QUALITY`                  | `engine.jpeg_quality`                    | JPEG quality                                                           |
-| `PICFIT_ENGINE_WEBP_QUALITY`                  | `engine.webp_quality`                    | WebP quality                                                           |
-| `PICFIT_ENGINE_PNG_COMPRESSION`               | `engine.png_compression`                 | PNG compression level                                                  |
-| `PICFIT_ENGINE_MAX_BUFFER_SIZE`               | `engine.max_buffer_size`                 | Maximum buffer size                                                    |
-| `PICFIT_ENGINE_IMAGE_BUFFER_SIZE`             | `engine.image_buffer_size`               | Image buffer size                                                      |
+| `PICFIT_ENGINE_JPEG_QUALITY`                  | `engine.jpeg_quality`                    | JPEG quality, `engine.quality` by default                              |
+| `PICFIT_ENGINE_WEBP_QUALITY`                  | `engine.webp_quality`                    | WebP quality, `engine.quality` by default                              |
+| `PICFIT_ENGINE_PNG_COMPRESSION`               | `engine.png_compression`                 | PNG compression level, `1` to `9`, the encoder default by default      |
+| `PICFIT_ENGINE_AVIF_EFFORT`                   | `engine.avif_effort`                     | [AVIF encoder effort](#encoder-effort), `0` to `9`, `4` by default     |
+| `PICFIT_ENGINE_WEBP_EFFORT`                   | `engine.webp_effort`                     | [WebP encoder effort](#encoder-effort), `0` to `6`, `4` by default     |
 | `PICFIT_ENGINE_BACKENDS_VIPS_WEIGHT`          | `engine.backends.vips.weight`            | Order of the [vips backend](#backends)                                 |
 | `PICFIT_ENGINE_BACKENDS_VIPS_MIMETYPES`       | `engine.backends.vips.mimetypes`         | Output types handled, e.g. `image/jpeg,image/png,image/webp`           |
 | `PICFIT_ENGINE_BACKENDS_VIPS_CONCURRENCY`     | `engine.backends.vips.concurrency`       | libvips threads per image                                              |
@@ -1025,7 +1025,48 @@ The quality can be set globally, `95` by default:
 }
 ```
 
-`jpeg_quality`, `webp_quality` and `png_compression` set it per format.
+`jpeg_quality` and `webp_quality` set it per format, the `q` parameter of a
+request overrides them all. `png_compression` is the zlib level of PNG, from
+`1` (fastest) to `9` (smallest), the encoder default when unset.
+
+```json
+{
+  "engine": {
+    "quality": 80,
+    "jpeg_quality": 85,
+    "webp_quality": 75,
+    "png_compression": 6
+  }
+}
+```
+
+### Encoder effort
+
+`avif_effort` (`0` to `9`) and `webp_effort` (`0` to `6`) trade CPU for
+smaller files, `4` by default, the libvips default. They apply to the `vips`
+backend.
+
+```json
+{
+  "engine": {
+    "avif_effort": 2,
+    "webp_effort": 4
+  }
+}
+```
+
+Encoding a 6000x4000 JPEG to an 800 px wide image, one request at a time, with libvips 8.16:
+
+| Setting           | Time    | Size    |
+| ----------------- | ------- | ------- |
+| `avif_effort: 4`  | 593 ms  | 24.3 kB |
+| `avif_effort: 2`  | 216 ms  | 26.0 kB |
+| `avif_effort: 0`  | 168 ms  | 34.9 kB |
+| `webp_effort: 6`  | 220 ms  | 23.6 kB |
+| `webp_effort: 4`  | 208 ms  | 24.2 kB |
+| `webp_effort: 0`  | 176 ms  | 31.7 kB |
+
+The times include the download, decoding and resizing of the source.
 
 ### Format
 

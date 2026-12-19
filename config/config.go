@@ -107,14 +107,9 @@ type Config struct {
 func DefaultConfig() *Config {
 	return &Config{
 		Engine: &engineconfig.Config{
-			DefaultFormat:   DefaultFormat,
-			Format:          "",
-			ImageBufferSize: engineconfig.DefaultImageBufferSize,
-			JpegQuality:     DefaultQuality,
-			MaxBufferSize:   engineconfig.DefaultMaxBufferSize,
-			PngCompression:  engineconfig.DefaultPngCompression,
-			Quality:         DefaultQuality,
-			WebpQuality:     DefaultQuality,
+			DefaultFormat: DefaultFormat,
+			Format:        "",
+			Quality:       DefaultQuality,
 		},
 		Options: &Options{
 			DefaultUserAgent: fmt.Sprint(DefaultUserAgent, "/", constants.Version),

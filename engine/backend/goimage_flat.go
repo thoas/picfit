@@ -65,7 +65,7 @@ func (e *GoImage) Flat(ctx context.Context, dst io.Writer, backgroundFile *image
 		drawPosForeground(bg, images, options)
 	}
 
-	return encode(dst, bg, options.Format, options.Quality)
+	return e.encode(dst, bg, options.Format, options.Quality)
 }
 
 func drawStickForeground(bg draw.Image, images []image.Image, options *Options) {

@@ -56,6 +56,29 @@ func (o Options) String() string {
 	return s
 }
 
+// Encoding are the encoder settings which are not given by the request.
+type Encoding struct {
+	// AvifEffort is the CPU effort of the AVIF encoder, 0 (fastest) to 9, vips backend only.
+	AvifEffort int
+	// WebpEffort is the CPU effort of the WebP encoder, 0 (fastest) to 6, vips backend only.
+	WebpEffort int
+	// PngCompression is the zlib compression level of PNG, 1 to 9, 0: the encoder default.
+	PngCompression int
+}
+
+// DefaultEncoding returns the libvips defaults.
+func DefaultEncoding() Encoding {
+	return Encoding{AvifEffort: 4, WebpEffort: 4}
+}
+
+// orDefault returns e, or the defaults when it is nil.
+func (e *Encoding) orDefault() Encoding {
+	if e == nil {
+		return DefaultEncoding()
+	}
+	return *e
+}
+
 // Engine is an interface to define an image engine
 type Backend interface {
 	Effect(ctx context.Context, dst io.Writer, img *image.ImageFile, options *Options) error

@@ -35,6 +35,10 @@ func NewProcessor(ctx context.Context, cfg *config.Config) (*Processor, error) {
 		}
 	}
 
+	if err := cfg.Engine.Validate(); err != nil {
+		return nil, err
+	}
+
 	for _, format := range cfg.Engine.AutoFormats {
 		if _, ok := engine.ContentTypes[format]; !ok {
 			return nil, fmt.Errorf("engine.auto_formats: unknown format %q", format)
