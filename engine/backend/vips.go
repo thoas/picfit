@@ -430,7 +430,7 @@ func (b *Vips) load(ctx context.Context, img *imagefile.ImageFile) ([]byte, *vip
 		return nil, nil, err
 	}
 
-	data, err := io.ReadAll(img.Stream)
+	data, err := imagefile.ReadAll(img.Stream)
 	if err != nil {
 		return nil, nil, errors.WithStack(err)
 	}

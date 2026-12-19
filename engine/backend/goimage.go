@@ -281,7 +281,7 @@ func (e *GoImage) source(img *imagefile.ImageFile) (image.Image, error) {
 // handOver returns MethodNotImplementedError with a rewound stream
 // for the formats Go cannot decode (heic, jxl, svg...), so that the next backend handles them.
 func handOver(img *imagefile.ImageFile) error {
-	data, err := io.ReadAll(img.Stream)
+	data, err := imagefile.ReadAll(img.Stream)
 	if err != nil {
 		return err
 	}

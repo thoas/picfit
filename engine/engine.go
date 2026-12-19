@@ -194,7 +194,7 @@ func (e Engine) Transform(ctx context.Context, dst io.Writer, output *image.Imag
 		// is not last operations so we repass target to new source stream
 		if !isLast {
 			buf := target.(*bytes.Buffer)
-			source = io.NopCloser(bytes.NewReader(buf.Bytes()))
+			source = image.NewBuffered(buf.Bytes())
 		}
 	}
 

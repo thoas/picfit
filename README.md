@@ -327,8 +327,9 @@ destination storage by default, for instance a read replica).
 | `PICFIT_OPTIONS_MAX_ANIMATION_FRAMES`                | `options.max_animation_frames`                | Maximum number of frames of an animation                                    |
 | `PICFIT_OPTIONS_SOURCE_TIMEOUT`                      | `options.source_timeout`                      | Timeout in seconds to download a source, `10` by default                    |
 | `PICFIT_OPTIONS_TRANSFORM_TIMEOUT`                   | `options.transform_timeout`                   | Timeout in seconds of a transformation, `10` by default                     |
-| `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT`            | `options.max_processor_concurrent`            | Maximum number of [concurrent operations](#concurrency-limiter)             |
-| `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT_OPERATIONS` | `options.max_processor_concurrent_operations` | Operations concerned, e.g. `resize,thumbnail,fit`                           |
+| `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT`            | `options.max_processor_concurrent`            | Maximum number of [concurrent operations](#concurrency-limiter), the CPUs by default, `0` for no limit |
+| `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT_OPERATIONS` | `options.max_processor_concurrent_operations` | Operations concerned, e.g. `resize,thumbnail,fit`, every operation but `noop` by default |
+| `PICFIT_OPTIONS_FREE_MEMORY_INTERVAL`                | `options.free_memory_interval`                | Seconds between the [returns of the freed memory](#other-options) to the system, `10` by default, `0` disables them |
 | `PICFIT_OPTIONS_FALLBACK_IMAGE_PATH`                 | `options.fallback_image.path`                 | [Fallback image](#fallback-image)                                           |
 | `PICFIT_OPTIONS_FALLBACK_IMAGE_URL`                  | `options.fallback_image.url`                  | URL of the fallback image, downloaded at startup                            |
 | `PICFIT_OPTIONS_FALLBACK_IMAGE_STATUS_CODE`          | `options.fallback_image.status_code`          | Status of the fallback image response, `200` by default                     |
@@ -1408,9 +1409,12 @@ images.
 
 ### Concurrency limiter
 
-Heavy operations can be limited in number running at the same time. When all
-slots are busy, requests wait until a slot is freed or the request is
-cancelled.
+The number of transformations running at the same time is limited, by default
+to the number of CPUs available to picfit (`GOMAXPROCS`), and the limit
+applies to every operation but `noop`. When all slots are busy, requests wait
+until a slot is freed or the request is cancelled: under a load larger than
+the CPUs can handle, the latency and the memory stay bounded instead of
+growing with every request. The download of the source does not take a slot.
 
 ```json
 {
@@ -1421,6 +1425,8 @@ cancelled.
 }
 ```
 
+`max_processor_concurrent: 0` disables the limiter.
+
 ### Other options
 
 | Option               | Default          | Description                                                                        |
@@ -1428,6 +1434,7 @@ cancelled.
 | `transform_timeout`  | `10`             | Timeout in seconds of an image transformation                                      |
 | `mimetype_detector`  | `extension`      | How the type of a source URL is detected: `extension`, `sniff` or `fastimage`      |
 | `default_user_agent` | `picfit/version` | `User-Agent` header used to fetch sources                                          |
+| `free_memory_interval` | `10`           | Seconds between the returns to the system of the memory freed by libvips (`malloc_trim`, glibc only), `0` disables them |
 
 ## Monitoring
 

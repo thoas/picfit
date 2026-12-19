@@ -23,7 +23,7 @@ func (b *Gifsicle) String() string {
 
 // Resize implements Backend.
 func (b *Gifsicle) Resize(ctx context.Context, dst io.Writer, imgfile *image.ImageFile, opts *Options) error {
-	data, err := io.ReadAll(imgfile.Stream)
+	data, err := image.ReadAll(imgfile.Stream)
 	if err != nil {
 		return errors.WithStack(err)
 	}
@@ -63,7 +63,7 @@ func (b *Gifsicle) Thumbnail(ctx context.Context, dst io.Writer, imgfile *image.
 		return MethodNotImplementedError
 	}
 
-	data, err := io.ReadAll(imgfile.Stream)
+	data, err := image.ReadAll(imgfile.Stream)
 	if err != nil {
 		return errors.WithStack(err)
 	}

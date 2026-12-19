@@ -75,7 +75,19 @@ func (s *HTTPStorage) OpenWithHeadersFromURL(ctx context.Context, u *url.URL) (i
 		return nil, nil, fmt.Errorf("%s [status: %d]", u.String(), resp.StatusCode)
 	}
 
-	return resp.Body, responseHeaders(resp), nil
+	return sizedBody{ReadCloser: resp.Body, size: resp.ContentLength}, responseHeaders(resp), nil
+}
+
+// sizedBody is a response body which knows its Content-Length, -1 when unknown:
+// image.ReadAll allocates it at once.
+type sizedBody struct {
+	io.ReadCloser
+	size int64
+}
+
+// Size returns the Content-Length of the response.
+func (b sizedBody) Size() int64 {
+	return b.size
 }
 
 func responseHeaders(resp *http.Response) map[string]string {
