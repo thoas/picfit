@@ -81,6 +81,8 @@ store.
 
 Images are published on [Docker Hub](https://hub.docker.com/r/thoas/picfit)
 for every tag. They ship libvips, the HEIC and AVIF codecs and gifsicle.
+libvips is built from source, its latest release: Debian ships 8.16, whose
+PNG encoding is 1.7 times slower.
 
 ```sh
 docker run --rm -p 3001:3001 -v $(pwd)/config.json:/config.json \
