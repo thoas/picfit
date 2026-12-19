@@ -155,3 +155,31 @@ func TestLoadEffortsFromEnv(t *testing.T) {
 		t.Fatalf("engine = %#v", cfg.Engine)
 	}
 }
+
+func TestLoadFastJpegShrink(t *testing.T) {
+	for name, tc := range map[string]struct {
+		content string
+		env     string
+		want    bool
+	}{
+		"default":    {content: `{"engine": {"backends": {"vips": {"weight": 1}}}}`, want: true},
+		"json false": {content: `{"engine": {"backends": {"vips": {"fast_jpeg_shrink": false}}}}`, want: false},
+		"env false":  {content: `{"engine": {"backends": {"vips": {"weight": 1}}}}`, env: "false", want: false},
+		"json true":  {content: `{"engine": {"backends": {"vips": {"fast_jpeg_shrink": true}}}}`, want: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Reset()
+			t.Cleanup(viper.Reset)
+			if tc.env != "" {
+				t.Setenv("PICFIT_ENGINE_BACKENDS_VIPS_FAST_JPEG_SHRINK", tc.env)
+			}
+			cfg, err := LoadFromContent(tc.content)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Engine.Backends.Vips.FastJpegShrinkEnabled(); got != tc.want {
+				t.Fatalf("fast_jpeg_shrink = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
