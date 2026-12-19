@@ -13,6 +13,11 @@ type metrics struct {
 	sourcePixels *prometheus.HistogramVec
 	stageSeconds *prometheus.HistogramVec
 	coalesced    prometheus.Counter
+	outputBytes  *prometheus.HistogramVec
+	// concurrency limiter
+	limit   prometheus.Gauge
+	waiting prometheus.Gauge
+	running prometheus.Gauge
 }
 
 // processing stages measured by picfit_stage_seconds
@@ -52,6 +57,27 @@ func newMetrics() *metrics {
 			Name: "picfit_coalesced_requests_total",
 			Help: "Requests served by the processing of an identical request received at the same time",
 		}),
+		// 1 KB up to 16 MB
+		outputBytes: prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Name:    "picfit_output_bytes",
+				Help:    "Size of the processed images by output format",
+				Buckets: prometheus.ExponentialBuckets(1024, 4, 8),
+			},
+			[]string{"format"},
+		),
+		limit: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "picfit_limiter_slots",
+			Help: "Transformations the concurrency limiter lets run at the same time, 0 without limiter",
+		}),
+		waiting: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "picfit_limiter_waiting",
+			Help: "Transformations waiting for a slot of the concurrency limiter",
+		}),
+		running: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "picfit_limiter_running",
+			Help: "Transformations holding a slot of the concurrency limiter",
+		}),
 	}
 }
 
@@ -61,5 +87,6 @@ func observeStage(stage string, start time.Time) {
 
 func init() {
 	prometheus.MustRegister(defaultMetrics.histogram, defaultMetrics.sourcePixels,
-		defaultMetrics.stageSeconds, defaultMetrics.coalesced)
+		defaultMetrics.stageSeconds, defaultMetrics.coalesced, defaultMetrics.outputBytes,
+		defaultMetrics.limit, defaultMetrics.waiting, defaultMetrics.running)
 }

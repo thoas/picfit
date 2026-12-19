@@ -1,0 +1,15 @@
+{
+  "port": 3001,
+  "logger": {"level": "error"},
+  "engine": {
+    "backends": {
+      "vips": {"mimetypes": ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"], "weight": 1},
+      "goimage": {"mimetypes": ["image/jpeg", "image/png", "image/gif", "image/bmp"], "weight": 2}
+    }
+  },
+  "storage": {
+    "src": {"type": "fs", "location": "/fixtures/"},
+    "dst": {"type": "fs", "location": "/tmp/"}
+  },
+  "kvstore": {"type": "cache"}
+}

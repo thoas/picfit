@@ -14,9 +14,15 @@ type VipsBackend struct {
 	// Concurrency is the number of libvips worker threads per image, 0 uses the libvips default.
 	Concurrency int
 	// FastJpegShrink decodes JPEG sources at the smallest scale above the output size, faster and slightly softer.
-	FastJpegShrink bool `mapstructure:"fast_jpeg_shrink"`
+	// nil: enabled.
+	FastJpegShrink *bool `mapstructure:"fast_jpeg_shrink"`
 	// UntrustedFormats enables formats libvips does not consider safe for untrusted input: svg, jxl.
 	UntrustedFormats []string `mapstructure:"untrusted_formats"`
+}
+
+// FastJpegShrinkEnabled tells whether FastJpegShrink is enabled, the default.
+func (v *VipsBackend) FastJpegShrinkEnabled() bool {
+	return v.FastJpegShrink == nil || *v.FastJpegShrink
 }
 
 type Backend struct {
