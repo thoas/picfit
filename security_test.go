@@ -52,7 +52,8 @@ func TestSourcePathOutsideTheStorage(t *testing.T) {
 			res := serve("GET", path)
 			assert.Equal(t, 404, res.Code, path)
 		}
-		res := serve("GET", "/display?op=resize&w=10&h=10&path=inside.png")
+		// get stores the image before answering: none is written once the test is over
+		res := serve("GET", "/get?op=resize&w=10&h=10&path=inside.png")
 		assert.Equal(t, 200, res.Code)
 
 		res = serve("DELETE", "/../outside.png")
@@ -63,11 +64,13 @@ func TestSourcePathOutsideTheStorage(t *testing.T) {
 }
 
 func TestRestrictedEndpointsIgnoreSpoofedForwardedFor(t *testing.T) {
+	src := t.TempDir()
 	config := func(trusted string) string {
 		return fmt.Sprintf(`{
 		  "options": {"enable_stats": true, "enable_display_body": true,
-		    "allowed_ip_addresses": ["10.0.0.1"], "trusted_proxies": %s}
-		}`, trusted)
+		    "allowed_ip_addresses": ["10.0.0.1"], "trusted_proxies": %s},
+		  "storage": {"src": {"type": "fs", "location": %q}}
+		}`, trusted, src)
 	}
 	request := func(server http.Handler, method, path, remote, forwarded string, body []byte) int {
 		req, _ := http.NewRequest(method, "http://example.com"+path, bytes.NewReader(body))
@@ -81,6 +84,7 @@ func TestRestrictedEndpointsIgnoreSpoofedForwardedFor(t *testing.T) {
 	}
 	img, err := os.ReadFile("tests/fixtures/avatar.png")
 	assert.Nil(t, err)
+	assert.Nil(t, os.WriteFile(filepath.Join(src, "b.png"), img, 0o644))
 
 	tests.Run(t, func(t *testing.T, suite *tests.Suite) {
 		server, err := server.New(context.Background(), suite.Config)
@@ -93,8 +97,8 @@ func TestRestrictedEndpointsIgnoreSpoofedForwardedFor(t *testing.T) {
 		// POST /display stores under the key of a GET: kept to the allowed addresses
 		assert.Equal(t, 401, request(server, "POST", "/display?op=resize&w=10&h=10&path=a", "1.2.3.4:1234", "", img))
 		assert.Equal(t, 200, request(server, "POST", "/display?op=resize&w=10&h=10&path=a", "10.0.0.1:1234", "", img))
-		// GET /display is not restricted
-		assert.NotEqual(t, 401, request(server, "GET", "/display?op=resize&w=10&h=10&path=a", "1.2.3.4:1234", "", nil))
+		// GET is not restricted
+		assert.Equal(t, 200, request(server, "GET", "/get?op=resize&w=10&h=10&path=b.png", "1.2.3.4:1234", "", nil))
 	}, tests.WithConfig(config("[]")))
 
 	tests.Run(t, func(t *testing.T, suite *tests.Suite) {
@@ -122,7 +126,7 @@ func TestOutputSizeIsBounded(t *testing.T) {
 		server, err := server.New(context.Background(), suite.Config)
 		assert.Nil(t, err)
 		display := func(query string) *httptest.ResponseRecorder {
-			req, _ := http.NewRequest("GET", "http://example.com/display?path=avatar.png&op=resize&"+query, nil)
+			req, _ := http.NewRequest("GET", "http://example.com/get?path=avatar.png&op=resize&"+query, nil)
 			res := httptest.NewRecorder()
 			server.ServeHTTP(res, req)
 			return res
