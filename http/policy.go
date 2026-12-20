@@ -20,6 +20,9 @@ var ErrURLNotAllowed = errors.New("url is not allowed")
 // link-local or RFC1918 range, so the class checks below do not cover it.
 var alibabaMetadata = netip.MustParseAddr("100.100.100.200")
 
+// awsMetadataIPv6 is the IPv6 address of the AWS instance metadata service.
+var awsMetadataIPv6 = netip.MustParseAddr("fd00:ec2::254")
+
 // nat64WellKnown is the 96-bit prefix 64:ff9b::/96 from RFC 6052.
 var nat64WellKnown = [12]byte{0x00, 0x64, 0xff, 0x9b}
 
@@ -140,18 +143,34 @@ func normalizeHost(host string) string {
 // control is net.Dialer.Control. The standard library calls it with the
 // resolved remote address after DNS resolution and before connect, including
 // every address of a multi-address dial and every redirect.
+// The cloud metadata services are refused whatever the policy: they hand out
+// the credentials of the instance, no image is served from there.
 func (p FetchPolicy) control(network, address string, _ syscall.RawConn) error {
-	if !p.BlockPrivateNetworks {
-		return nil
-	}
 	ip, err := parseDialAddr(address)
 	if err != nil {
+		if !p.BlockPrivateNetworks {
+			return nil
+		}
 		return fmt.Errorf("%w: %s", ErrURLNotAllowed, err.Error())
 	}
-	if isBlockedAddr(ip) {
+	if isMetadataAddr(ip) || (p.BlockPrivateNetworks && isBlockedAddr(ip)) {
 		return fmt.Errorf("%w: refusing to connect to %s", ErrURLNotAllowed, ip)
 	}
 	return nil
+}
+
+// isMetadataAddr reports whether ip may be a cloud metadata service: link-local
+// addresses (169.254.169.254 for AWS, GCP and Azure, 169.254.170.2 for ECS), the
+// Alibaba Cloud and the AWS IPv6 services, also when embedded in an IPv6 address.
+func isMetadataAddr(ip netip.Addr) bool {
+	if !ip.IsValid() {
+		return false
+	}
+	ip = ip.Unmap()
+	if v4, ok := embeddedIPv4(ip); ok {
+		ip = v4
+	}
+	return ip.IsLinkLocalUnicast() || ip == alibabaMetadata || ip == awsMetadataIPv6
 }
 
 func (p FetchPolicy) dialer() *net.Dialer {
@@ -172,7 +191,9 @@ func (p FetchPolicy) transport() http.RoundTripper {
 	tr.DialContext = p.dialer().DialContext
 	// A proxy would connect to the target itself. The dialer would only see
 	// the proxy address, so environment proxies are not used for these fetches.
-	tr.Proxy = nil
+	if p.BlockPrivateNetworks {
+		tr.Proxy = nil
+	}
 	return tr
 }
 

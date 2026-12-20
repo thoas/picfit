@@ -73,6 +73,11 @@ func (p *Processor) HasFallbackImage() bool {
 	return p.fallbackImage != nil
 }
 
+// MaxSourceFileSize is the maximum size in bytes of a source, 0 for no limit.
+func (p *Processor) MaxSourceFileSize() int64 {
+	return p.maxSourceFileSize
+}
+
 // URLFetchPolicy is the policy applied to user-supplied url fetches.
 func (p *Processor) URLFetchPolicy() httppkg.FetchPolicy {
 	return p.urlPolicy
@@ -87,6 +92,9 @@ func (p *Processor) URLClient() *httppkg.Client {
 func (p *Processor) Upload(ctx context.Context, payload *payload.Multipart) (*image.ImageFile, error) {
 	var fh io.ReadCloser
 
+	if payload.Data == nil {
+		return nil, binding.Errors{binding.NewError([]string{"data"}, binding.RequiredError, "the file field must be named data")}
+	}
 	fh, err := payload.Data.Open()
 	if err != nil {
 		return nil, err
@@ -299,7 +307,7 @@ func (p *Processor) ProcessContext(c *gin.Context, opts ...Option) (*image.Image
 			img, err := p.fileFromStorage(ctx, storeKey, filepath, options.Load)
 			// no such file, just reprocess (maybe file cache was purged)
 			if err != nil {
-				if os.IsNotExist(err) {
+				if stderrors.Is(err, gostorages.ErrNotExist) || stderrors.Is(err, os.ErrNotExist) {
 					return p.processImage(c, storeKey, options)
 				}
 

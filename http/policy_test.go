@@ -308,3 +308,28 @@ func TestAllowlistWildcard(t *testing.T) {
 		}
 	}
 }
+
+func TestMetadataAddressesBlockedWhateverThePolicy(t *testing.T) {
+	for _, addr := range []string{
+		"169.254.169.254:80",
+		"169.254.170.2:80",
+		"100.100.100.200:80",
+		"[fd00:ec2::254]:80",
+		"[::ffff:169.254.169.254]:80",
+		"[64:ff9b::a9fe:a9fe]:80",
+	} {
+		if err := (FetchPolicy{}).control("tcp", addr, nil); !errors.Is(err, ErrURLNotAllowed) {
+			t.Errorf("zero policy dialing %s: error = %v", addr, err)
+		}
+	}
+	for _, addr := range []string{"127.0.0.1:80", "10.0.0.1:80", "93.184.216.34:443"} {
+		if err := (FetchPolicy{}).control("tcp", addr, nil); err != nil {
+			t.Errorf("zero policy dialing %s: error = %v", addr, err)
+		}
+	}
+
+	_, err := NewClient().Do(mustPolicyRequest(t, "http://169.254.169.254/latest/meta-data/"))
+	if !errors.Is(err, ErrURLNotAllowed) {
+		t.Fatalf("default client to the metadata service: error = %v", err)
+	}
+}

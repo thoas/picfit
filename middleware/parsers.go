@@ -101,11 +101,9 @@ func setParamsFromURLValues(params map[string]any, values url.Values) map[string
 // URLParser extracts the url query string and add a url.URL to the context
 func URLParser(mimetypeDetectorType string, processor *picfit.Processor) gin.HandlerFunc {
 	policy := processor.URLFetchPolicy()
-	var fetchClient *httppkg.Client
-	if policy.Active() {
-		fetchClient = processor.URLClient()
-	}
-	mimetypeDetector := image.GetMimetypeDetectorWithClient(mimetypeDetectorType, fetchClient)
+	// the detection of the mimetype fetches the url too: with the client of the sources,
+	// which refuses the cloud metadata services whatever the policy
+	mimetypeDetector := image.GetMimetypeDetectorWithClient(mimetypeDetectorType, processor.URLClient())
 
 	return func(c *gin.Context) {
 		if storeKey := c.MustGet("key").(string); storeKey != "" {

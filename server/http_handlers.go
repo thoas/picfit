@@ -119,8 +119,16 @@ func (h handlers) info(c *gin.Context) error {
 	return nil
 }
 
+// multipartOverhead is the room left to the multipart encoding of an upload beyond its file.
+const multipartOverhead = 1 << 20
+
 // upload uploads an image to the destination storage
 func (h handlers) upload(c *gin.Context) error {
+	// the upload is a source: it is refused beyond the max source file size,
+	// instead of being written to the disk whatever its size
+	if max := h.processor.MaxSourceFileSize(); max > 0 {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, max+multipartOverhead)
+	}
 	multipartPayload := new(payload.Multipart)
 	if err := binding.Bind(c.Request, multipartPayload); err != nil {
 		return err

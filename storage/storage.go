@@ -54,24 +54,54 @@ func (s *Storage) Path(filepath string) string {
 	return path.Join(s.cfg.Location, filepath)
 }
 
+// ErrInvalidPath is returned for a path which would leave the storage root, through a ".." segment.
+// It wraps gostorages.ErrNotExist: such a file does not exist for picfit.
+var ErrInvalidPath = fmt.Errorf("invalid path: %w", gostorages.ErrNotExist)
+
+// checkPath refuses the paths with a ".." segment: joined to the location of the storage,
+// they would read, write or delete files outside of it.
+func checkPath(filepath string) error {
+	for _, segment := range strings.FieldsFunc(filepath, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if segment == ".." {
+			return fmt.Errorf("%w: %q", ErrInvalidPath, filepath)
+		}
+	}
+	return nil
+}
+
 func (s *Storage) Save(ctx context.Context, content io.Reader, path string) error {
+	if err := checkPath(path); err != nil {
+		return err
+	}
 	filepath := s.Path(path)
 	return s.storage.Save(ctx, content, filepath)
 }
 
 func (s *Storage) Stat(ctx context.Context, path string) (*gostorages.Stat, error) {
+	if err := checkPath(path); err != nil {
+		return nil, err
+	}
 	return s.storage.Stat(ctx, s.Path(path))
 }
 
 func (s *Storage) Open(ctx context.Context, path string) (io.ReadCloser, error) {
+	if err := checkPath(path); err != nil {
+		return nil, err
+	}
 	return s.storage.Open(ctx, s.Path(path))
 }
 
 func (s *Storage) OpenWithStat(ctx context.Context, path string) (io.ReadCloser, *gostorages.Stat, error) {
+	if err := checkPath(path); err != nil {
+		return nil, nil, err
+	}
 	return s.storage.OpenWithStat(ctx, s.Path(path))
-
 }
+
 func (s *Storage) Delete(ctx context.Context, path string) error {
+	if err := checkPath(path); err != nil {
+		return err
+	}
 	return s.storage.Delete(ctx, s.Path(path))
 }
 
