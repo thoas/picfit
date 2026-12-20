@@ -11,6 +11,7 @@ import (
 	"maps"
 	"mime"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	filepathpkg "path/filepath"
@@ -353,8 +354,11 @@ func (p *Processor) fileFromStorage(ctx context.Context, key string, filepath st
 // sourceRequest is what a processing needs from its request. It is read before the processing
 // is shared: the gin.Context must not be used once its handler returned.
 type sourceRequest struct {
-	key        string
-	url        *url.URL
+	key string
+	url *url.URL
+	// body is the source sent in the request's body (POST /display), nil otherwise.
+	body       []byte
+	bodyType   string
 	qs         map[string]any
 	autoFormat any
 	options    Options
@@ -373,9 +377,18 @@ func (p *Processor) processImage(c *gin.Context, storeKey string, options Option
 	if format, ok := c.Get(constants.AutoFormatCtx); ok {
 		req.autoFormat = format
 	}
+	if c.Request.Method == http.MethodPost {
+		body, err := p.readBody(c.Request)
+		if err != nil {
+			return nil, err
+		}
+		req.body = body
+		req.bodyType = c.ContentType()
+	}
 
-	// get, redirect and display store and answer differently
-	flightKey := fmt.Sprintf("%s:%t:%t", storeKey, options.Async, options.Fallback)
+	// get, redirect and display store and answer differently, a source sent is not shared
+	// with requests reading it from the storage
+	flightKey := fmt.Sprintf("%s:%t:%t:%t", storeKey, options.Async, options.Fallback, req.body != nil)
 	result, shared, err := p.flights.do(c.Request.Context(), flightKey, func(ctx context.Context) (*processed, error) {
 		return p.process(ctx, req)
 	})
@@ -709,6 +722,18 @@ func transformError(ctx, ctxtimeout context.Context, err error) error {
 
 // source retrieves the source image from its url or from the source storage.
 func (p *Processor) source(ctx context.Context, req sourceRequest) (*image.ImageFile, string, error) {
+	if req.body != nil {
+		filepath, _ := req.qs["path"].(string)
+		contentType := req.bodyType
+		if !strings.HasPrefix(contentType, "image/") {
+			contentType = http.DetectContentType(req.body)
+		}
+		return &image.ImageFile{
+			Filepath: filepath,
+			Headers:  map[string]string{"Content-Type": contentType},
+			Stream:   image.NewBuffered(req.body),
+		}, filepath, nil
+	}
 	if req.url != nil {
 		file, err := image.FromURL(ctx, req.url, p.urlClient)
 		return file, "", err
@@ -720,6 +745,32 @@ func (p *Processor) source(ctx context.Context, req sourceRequest) (*image.Image
 	}
 	file, err := image.FromStorage(ctx, p.sourceStorage, filepath)
 	return file, filepath, err
+}
+
+// readBody reads the source sent in a request's body, within the max source file size.
+func (p *Processor) readBody(r *http.Request) ([]byte, error) {
+	var stream io.Reader = r.Body
+	if p.maxSourceFileSize > 0 {
+		if r.ContentLength > p.maxSourceFileSize {
+			return nil, tooLarge(p.maxSourceFileSize)
+		}
+		stream = io.LimitReader(r.Body, p.maxSourceFileSize+1)
+	}
+	body, err := io.ReadAll(stream)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if p.maxSourceFileSize > 0 && int64(len(body)) > p.maxSourceFileSize {
+		return nil, tooLarge(p.maxSourceFileSize)
+	}
+	if len(body) == 0 {
+		return nil, binding.Errors{binding.NewError([]string{"body"}, failure.ErrFileNotExists.Error(), "the source is sent in the request's body")}
+	}
+	return body, nil
+}
+
+func tooLarge(max int64) error {
+	return binding.Errors{binding.NewError([]string{"size"}, failure.ErrFileMaxSize.Error(), fmt.Sprintf("max source file size is %d bytes", max))}
 }
 
 // canFallback reports whether the fallback image replaces a source that cannot be retrieved:
@@ -820,7 +871,7 @@ func (p *Processor) checkSourceFileSize(file *image.ImageFile) error {
 	if _, ok := file.Stream.(*image.Buffered); ok && p.maxSourceFileSize <= 0 {
 		return nil
 	}
-	tooLarge := binding.Errors{binding.NewError([]string{"size"}, failure.ErrFileMaxSize.Error(), fmt.Sprintf("max source file size is %d bytes", p.maxSourceFileSize))}
+	tooLarge := tooLarge(p.maxSourceFileSize)
 
 	var stream io.Reader = file.Stream
 	if p.maxSourceFileSize > 0 {

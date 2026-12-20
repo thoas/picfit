@@ -40,9 +40,12 @@ type Options struct {
 	EnablePprof          bool          `mapstructure:"enable_pprof"`
 	EnableStats          bool          `mapstructure:"enable_stats"`
 	EnableUpload         bool          `mapstructure:"enable_upload"`
-	EnablePrometheus     bool          `mapstructure:"enable_prometheus"`
-	MimetypeDetector     string        `mapstructure:"mimetype_detector"`
-	TransformTimeout     int           `mapstructure:"transform_timeout"`
+	// EnableDisplayBody accepts POST /display, its source sent in the request's body
+	// instead of being read from the source storage or a url.
+	EnableDisplayBody bool   `mapstructure:"enable_display_body"`
+	EnablePrometheus  bool   `mapstructure:"enable_prometheus"`
+	MimetypeDetector  string `mapstructure:"mimetype_detector"`
+	TransformTimeout  int    `mapstructure:"transform_timeout"`
 	// FreeMemoryInterval is the interval in seconds between the returns of the memory freed by libvips
 	// to the system, DefaultFreeMemoryInterval when nil, 0 disables them.
 	FreeMemoryInterval               *int               `mapstructure:"free_memory_interval"`

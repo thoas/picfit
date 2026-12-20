@@ -788,3 +788,63 @@ func TestURLFetchPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestDisplayBody(t *testing.T) {
+	body, err := os.ReadFile("tests/fixtures/avatar.png")
+	assert.Nil(t, err)
+
+	tmp := t.TempDir()
+	config := func(enabled bool) string {
+		return fmt.Sprintf(`{
+		  "debug": true,
+		  "port": 3001,
+		  "secret_key": "dummy",
+		  "options": {"enable_display_body": %t, "max_source_file_size": %d},
+		  "storage": {"src": {"type": "fs", "location": %q}}
+		}`, enabled, len(body)+1, tmp)
+	}
+	display := func(server http.Handler, raw string, content []byte) *httptest.ResponseRecorder {
+		values, _ := url.ParseQuery(raw)
+		params := values.Encode()
+		params = params + "&sig=" + signature.Sign("dummy", params)
+		request, _ := http.NewRequest("POST", "http://example.com/display?"+params, bytes.NewReader(content))
+		request.Header.Set("Content-Type", "image/png")
+		res := httptest.NewRecorder()
+		server.ServeHTTP(res, request)
+		return res
+	}
+
+	tests.Run(t, func(t *testing.T, suite *tests.Suite) {
+		server, err := server.New(context.Background(), suite.Config)
+		assert.Nil(t, err)
+
+		// the source is the body: there is none at the path in the source storage
+		res := display(server, "h=50&op=resize&path=images/a1b2&w=50", body)
+		assert.Equal(t, 200, res.Code, res.Body.String())
+		img, err := imaging.Decode(res.Body)
+		assert.Nil(t, err)
+		assert.Equal(t, 50, img.Bounds().Dx())
+		assert.Equal(t, 50, img.Bounds().Dy())
+
+		// still signed
+		request, _ := http.NewRequest("POST", "http://example.com/display?op=resize&path=a&w=50", bytes.NewReader(body))
+		res = httptest.NewRecorder()
+		server.ServeHTTP(res, request)
+		assert.Equal(t, 401, res.Code)
+
+		// an empty body, a body larger than the max source file size: refused
+		res = display(server, "op=resize&path=images/empty&w=50", nil)
+		assert.Equal(t, 400, res.Code, res.Body.String())
+		res = display(server, "op=resize&path=images/large&w=50", append(body, 0, 0))
+		assert.Equal(t, 400, res.Code, res.Body.String())
+	}, tests.WithConfig(config(true)))
+
+	tests.Run(t, func(t *testing.T, suite *tests.Suite) {
+		server, err := server.New(context.Background(), suite.Config)
+		assert.Nil(t, err)
+
+		// off by default
+		res := display(server, "op=resize&path=images/a1b2&w=50", body)
+		assert.Equal(t, 404, res.Code)
+	}, tests.WithConfig(config(false)))
+}
