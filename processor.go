@@ -307,7 +307,7 @@ func (p *Processor) ProcessContext(c *gin.Context, opts ...Option) (*image.Image
 			img, err := p.fileFromStorage(ctx, storeKey, filepath, options.Load)
 			// no such file, just reprocess (maybe file cache was purged)
 			if err != nil {
-				if os.IsNotExist(err) {
+				if stderrors.Is(err, gostorages.ErrNotExist) || stderrors.Is(err, os.ErrNotExist) {
 					return p.processImage(c, storeKey, options)
 				}
 
