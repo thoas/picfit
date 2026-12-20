@@ -52,10 +52,9 @@ func NewClient(options ...ClientOption) *Client {
 	if opts.useragent != "" {
 		client.useragent = opts.useragent
 	}
+	// the dialer refuses the cloud metadata services whatever the policy
+	client.client.Transport = client.policy.transport()
 	if client.policy.Active() {
-		if client.policy.BlockPrivateNetworks {
-			client.client.Transport = client.policy.transport()
-		}
 		client.client.CheckRedirect = client.policy.checkRedirect
 	}
 	return client

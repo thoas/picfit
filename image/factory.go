@@ -3,6 +3,7 @@ package image
 import (
 	"context"
 	"net/url"
+	"strings"
 
 	"github.com/pkg/errors"
 	"github.com/thoas/picfit/constants"
@@ -31,7 +32,7 @@ func FromURL(ctx context.Context, u *url.URL, client *http.Client) (*ImageFile, 
 	return &ImageFile{
 		Stream:   content,
 		Headers:  headers,
-		Filepath: u.Path[1:],
+		Filepath: strings.TrimPrefix(u.Path, "/"),
 	}, nil
 }
 

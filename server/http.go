@@ -89,13 +89,23 @@ func (s *HTTPServer) Init() error {
 
 	if s.config.Options.EnableDisplayBody {
 		// the source in the body: what a caller holding it already sends, sparing a read of
-		// the source storage
+		// the source storage. The signature of a GET signs its POST alike, and a signed url is
+		// public: kept to allowed_ip_addresses, so that its readers cannot replace the image
+		// stored under its key.
 		endpoints = append(endpoints, endpoint{
-			pattern: "display",
-			handler: failure.Handle(handlers.display),
-			method:  router.POST,
-			route:   "display",
+			pattern:    "display",
+			handler:    failure.Handle(handlers.display),
+			method:     router.POST,
+			route:      "display",
+			restricted: true,
 		})
+	}
+
+	// the client IP address is read from X-Forwarded-For and X-Real-IP only when the request
+	// comes from a trusted proxy: gin trusts every proxy by default, which let any client
+	// choose its IP address and pass allowed_ip_addresses
+	if err := router.SetTrustedProxies(s.config.Options.TrustedProxies); err != nil {
+		return fmt.Errorf("options.trusted_proxies: %w", err)
 	}
 
 	router.GET("/healthcheck", handlers.healthcheck(time.Now().UTC()))
@@ -156,7 +166,7 @@ func (s *HTTPServer) Init() error {
 			}
 		}())
 
-		router.GET("/sys/stats", func(c *gin.Context) {
+		router.GET("/sys/stats", restrictIPAddresses, func(c *gin.Context) {
 			c.JSON(http.StatusOK, s.Data())
 		})
 	}
@@ -171,7 +181,11 @@ func (s *HTTPServer) Init() error {
 	}
 
 	for _, e := range endpoints {
-		views := []gin.HandlerFunc{
+		var views []gin.HandlerFunc
+		if e.restricted {
+			views = append(views, restrictIPAddresses)
+		}
+		views = append(views,
 			middleware.ParametersParser(),
 			middleware.FormatNegotiator(s.config.Engine.AutoFormats, s.config.Engine.Format),
 			middleware.KeyParser(),
@@ -186,7 +200,7 @@ func (s *HTTPServer) Init() error {
 			middleware.RestrictSizes(s.config.Options.AllowedSizes),
 			middleware.Route(e.route),
 			e.handler,
-		}
+		)
 
 		e.method(fmt.Sprintf("/%s", e.pattern), views...)
 

@@ -8,4 +8,6 @@ type endpoint struct {
 	method  handlerMethod
 	pattern string
 	route   string
+	// restricted endpoints are kept to options.allowed_ip_addresses
+	restricted bool
 }

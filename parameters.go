@@ -25,6 +25,9 @@ const (
 	defaultUpscale = true
 	defaultWidth   = 0
 	maxDPR         = 5
+	// maxOutputDimension is the largest width or height of a generated image: an unbounded
+	// size, upscaled by default, would let a single request allocate gigabytes.
+	maxOutputDimension = 16384
 )
 
 var formats = map[string]image.Format{
@@ -287,6 +290,10 @@ func (p *Processor) newBackendOptionsFromParameters(operation engine.Operation, 
 		height = int(math.Round(float64(height) * dpr))
 	}
 
+	if err := p.checkOutputSize(width, height); err != nil {
+		return nil, err
+	}
+
 	return &backend.Options{
 		Background: background,
 		Color:      color,
@@ -305,6 +312,29 @@ func (p *Processor) newBackendOptionsFromParameters(operation engine.Operation, 
 }
 
 // parseDPR parses the device pixel ratio which multiplies the requested dimensions.
+// checkOutputSize refuses a requested size beyond maxOutputDimension, or beyond the limits of
+// the sources (options.max_image_dimensions, options.max_image_pixels) when they are set.
+func (p *Processor) checkOutputSize(width, height int) error {
+	if width > maxOutputDimension {
+		return invalidParameter("w", fmt.Sprintf("should be lower or equal to %d", maxOutputDimension))
+	}
+	if height > maxOutputDimension {
+		return invalidParameter("h", fmt.Sprintf("should be lower or equal to %d", maxOutputDimension))
+	}
+	if p.maxImageDimensions != nil {
+		if maxWidth := p.maxImageDimensions.Width; maxWidth > 0 && width > maxWidth {
+			return invalidParameter("w", fmt.Sprintf("should be lower or equal to %d", maxWidth))
+		}
+		if maxHeight := p.maxImageDimensions.Height; maxHeight > 0 && height > maxHeight {
+			return invalidParameter("h", fmt.Sprintf("should be lower or equal to %d", maxHeight))
+		}
+	}
+	if pixels := int64(width) * int64(height); p.maxImagePixels > 0 && pixels > p.maxImagePixels {
+		return invalidParameter("w", fmt.Sprintf("the requested size has more than %d pixels", p.maxImagePixels))
+	}
+	return nil
+}
+
 func parseDPR(value string) (float64, error) {
 	dpr, err := strconv.ParseFloat(value, 64)
 	if err != nil || math.IsNaN(dpr) || dpr <= 0 || dpr > maxDPR {

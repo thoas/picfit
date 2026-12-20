@@ -321,6 +321,7 @@ destination storage by default, for instance a read replica).
 | `PICFIT_OPTIONS_ONLY_PRESETS`                        | `options.only_presets`                        | Limits the requests to the [presets](#presets)                              |
 | `PICFIT_OPTIONS_ALLOWED_SIZES`                       | `options.allowed_sizes`                       | [Allowed sizes](#allowed-sizes), JSON list                                  |
 | `PICFIT_OPTIONS_ALLOWED_IP_ADDRESSES`                | `options.allowed_ip_addresses`                | [IP addresses](#ip-address-restriction) allowed on the admin endpoints      |
+| `PICFIT_OPTIONS_TRUSTED_PROXIES`                     | `options.trusted_proxies`                     | [Proxies](#ip-address-restriction) whose `X-Forwarded-For` is trusted       |
 | `PICFIT_OPTIONS_ALLOWED_SOURCE_HOSTS`                | `options.allowed_source_hosts`                | [Hosts](#source-url-restrictions) a `url` can point to                      |
 | `PICFIT_OPTIONS_BLOCK_PRIVATE_NETWORKS`              | `options.block_private_networks`              | Refuses `url` pointing to private addresses                                 |
 | `PICFIT_OPTIONS_MAX_SOURCE_FILE_SIZE`                | `options.max_source_file_size`                | Maximum size of a source in bytes                                           |
@@ -912,9 +913,12 @@ Content-Type: image/png
 <the source's bytes>
 ```
 
-It is off by default (`options.enable_display_body`): anyone allowed to send
-requests may then have any image processed, so keep it to signed requests or
-to an internal network. The body is refused beyond the max source file size
+It is off by default (`options.enable_display_body`). The signature of a `GET`
+signs its `POST` alike: anyone who reads a signed URL, in a web page for
+instance, could replace the image stored under its key. `POST /display` is
+therefore kept to the [allowed IP addresses](#ip-address-restriction), like the
+other admin endpoints: set `options.allowed_ip_addresses`, or restrict it in
+your reverse proxy. The body is refused beyond the max source file size
 (`options.max_source_file_size`), as the sources read.
 
 ### Redirect
@@ -1352,13 +1356,30 @@ without width or height allows requests that omit it to keep the aspect ratio.
 
 ### IP address restriction
 
-Access to the upload, stats, health, delete and pprof endpoints can be
-restricted to a list of IP addresses:
+Access to the upload, stats, health, delete, pprof and `POST /display`
+endpoints can be restricted to a list of IP addresses:
 
 ```json
 {
   "options": {
     "allowed_ip_addresses": ["127.0.0.1"]
+  }
+}
+```
+
+Without `allowed_ip_addresses`, these endpoints are open to every client once
+enabled.
+
+The client IP address is the address of the connection. Behind a reverse
+proxy, list the proxy's addresses or CIDR ranges in `trusted_proxies`: the
+`X-Forwarded-For` and `X-Real-IP` headers are read only on the requests coming
+from them, since any client can send these headers.
+
+```json
+{
+  "options": {
+    "allowed_ip_addresses": ["10.0.0.12"],
+    "trusted_proxies": ["10.0.0.0/8"]
   }
 }
 ```

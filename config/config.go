@@ -29,7 +29,11 @@ type AllowedSize struct {
 
 // Options is a struct to add options to the application
 type Options struct {
-	AllowedIPAddresses   []string      `mapstructure:"allowed_ip_addresses"`
+	AllowedIPAddresses []string `mapstructure:"allowed_ip_addresses"`
+	// TrustedProxies are the addresses or CIDR ranges of the reverse proxies whose X-Forwarded-For
+	// and X-Real-IP headers give the client IP address. Without them the headers are ignored:
+	// any client could send them to pass allowed_ip_addresses.
+	TrustedProxies       []string      `mapstructure:"trusted_proxies"`
 	AllowedSizes         []AllowedSize `mapstructure:"allowed_sizes"`
 	AllowedSourceHosts   []string      `mapstructure:"allowed_source_hosts"`
 	BlockPrivateNetworks bool          `mapstructure:"block_private_networks"`
