@@ -54,6 +54,7 @@ HTTP cache such as a CDN or [Varnish](https://varnish-cache.org/).
 - [Security](#security)
 - [Options](#options)
 - [Monitoring](#monitoring)
+- [Benchmark](#benchmark)
 - [Deployment](#deployment)
 - [Ecosystem](#ecosystem)
 
@@ -1558,6 +1559,67 @@ Errors are reported to [Sentry](https://sentry.io/) when a DSN is set:
   }
 }
 ```
+
+## Benchmark
+
+picfit against [imgproxy](https://github.com/imgproxy/imgproxy), both built
+on libvips 8.18, on the same 3 vCPUs (Intel Xeon 2.1 GHz), one server at a time.
+Each request has a unique source URL, so that no request is served from the
+work done for another one. Each figure is a 15-second run, after a 3-second
+warm-up.
+
+Each cell gives **picfit / imgproxy**; the ratio is picfit's requests per
+second over imgproxy's, above 1 when picfit is faster.
+
+| Scenario | Concurrency | Requests/s | Ratio | CPU per request | p95 latency | Peak RSS | Output size |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| JPEG 24 MP → 800 px | 1 | 10.1 / 9.8 | 1.04 | 106 / 113 ms | 102 / 107 ms | 197 / 183 MB | 40.1 / 40.3 kB |
+|  | 8 | 28.2 / 25.8 | 1.09 | 101 / 113 ms | 318 / 398 ms | 255 / 237 MB | 40.1 / 40.3 kB |
+| JPEG 24 MP → 300×300 crop | 1 | 12.8 / 11.6 | 1.10 | 83 / 95 ms | 83 / 92 ms | 164 / 158 MB | 12.7 / 12.9 kB |
+|  | 8 | 34.7 / 30.9 | 1.12 | 81 / 94 ms | 259 / 331 ms | 222 / 199 MB | 12.7 / 12.9 kB |
+| JPEG 24 MP → WebP 800 px | 1 | 7.6 / 7.3 | 1.04 | 138 / 147 ms | 135 / 142 ms | 191 / 184 MB | 24.0 / 24.2 kB |
+|  | 8 | 20.8 / 20.0 | 1.04 | 135 / 148 ms | 429 / 540 ms | 251 / 243 MB | 24.0 / 24.2 kB |
+| JPEG 24 MP → AVIF 800 px | 1 | 7.2 / 6.8 | 1.07 | 194 / 158 ms | 144 / 154 ms | 230 / 218 MB | 25.7 / 41.2 kB |
+|  | 8 | 14.8 / 18.5 | 0.80 | 191 / 160 ms | 619 / 579 ms | 313 / 291 MB | 25.7 / 41.2 kB |
+| JPEG 2.5 MP → 400 px | 1 | 126.7 / 121.4 | 1.04 | 10 / 9 ms | 9 / 9 ms | 117 / 121 MB | 16.0 / 16.1 kB |
+|  | 8 | 246.5 / 245.6 | 1.00 | 10 / 11 ms | 41 / 42 ms | 119 / 127 MB | 16.0 / 16.1 kB |
+| JPEG 2.5 MP → 300×300 smart crop | 1 | 68.5 / 63.7 | 1.07 | 17 / 16 ms | 16 / 17 ms | 117 / 114 MB | 12.6 / 12.8 kB |
+|  | 8 | 86.1 / 69.8 | 1.23 | 26 / 35 ms | 109 / 145 ms | 120 / 122 MB | 12.6 / 12.8 kB |
+| PNG 4 MP, alpha → 500 px | 1 | 8.3 / 8.6 | 0.96 | 158 / 142 ms | 134 / 122 ms | 232 / 234 MB | 162.5 / 170.9 kB |
+|  | 8 | 18.1 / 20.8 | 0.87 | 155 / 142 ms | 501 / 489 ms | 265 / 308 MB | 162.5 / 170.9 kB |
+| WebP 3.8 MP → 600 px | 1 | 24.7 / 21.1 | 1.17 | 52 / 59 ms | 43 / 49 ms | 194 / 179 MB | 17.0 / 17.2 kB |
+|  | 8 | 52.6 / 53.6 | 0.98 | 51 / 55 ms | 175 / 200 ms | 207 / 220 MB | 17.0 / 17.2 kB |
+| GIF, 37 frames → 200 px | 1 | 2.7 / 2.0 | 1.34 | 461 / 515 ms | 388 / 511 ms | 179 / 182 MB | 861.4 / 860.8 kB |
+|  | 8 | 6.2 / 5.1 | 1.21 | 457 / 554 ms | 1444 / 1879 ms | 206 / 234 MB | 861.4 / 860.8 kB |
+
+Output sizes match, but for two formats:
+
+- AVIF: imgproxy's default encoder speed is faster than picfit's
+  [effort](#encoder-effort) 2: its files are 60 % bigger, for 20 % less CPU.
+- PNG: picfit filters the rows, for files 5 % smaller.
+
+picfit b0e762f (the repository's Docker image) and imgproxy 4.0.27 (its
+`ghcr.io/imgproxy/imgproxy` image), December 2026. The quality is 80 for both;
+picfit's other settings are the defaults, so the concurrency limiter allows
+one transformation per CPU.
+
+### Running the benchmark
+
+[`benchmark/`](benchmark) holds what produced the table: the source images
+generator, the load generator, picfit's configuration and the script running
+both servers. It needs Linux, Docker, Go, Python 3 with Pillow and numpy, and
+4 CPUs: 3 for the servers and 1 for the load generator.
+
+```sh
+docker build -t picfit:bench .
+sudo python3 benchmark/run.py --picfit-image picfit:bench
+```
+
+The script generates the source images on the first run, runs every scenario
+with 1 and 8 concurrent requests, writes `benchmark/results.json` and prints
+a table. `--cpus`, `--load-cpu`, `--duration` and `--concurrency` change the
+set-up; scenario names, such as `jpg24mp_avif800`, run only these. It reads the
+servers' CPU time and memory in `/proc`, hence `sudo`.
 
 ## Deployment
 

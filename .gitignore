@@ -21,3 +21,8 @@ _testmain.go
 .DS_Store
 /*.json
 conf
+
+# Benchmark: generated images, load generator, results
+/benchmark/images/
+/benchmark/bin/
+/benchmark/results.json
