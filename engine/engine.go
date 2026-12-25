@@ -135,6 +135,18 @@ func (e Engine) String() string {
 	return strings.Join(backendNames, " ")
 }
 
+// Detects tells whether the first backend of the images of content type ct
+// detects their interesting area (gravity smart and entropy): libvips only.
+func (e Engine) Detects(ct string) bool {
+	for _, b := range e.backends {
+		if slices.Contains(b.mimetypes, ct) {
+			_, ok := b.backend.(*backend.Vips)
+			return ok
+		}
+	}
+	return false
+}
+
 func (e Engine) Transform(ctx context.Context, dst io.Writer, output *image.ImageFile, operations []EngineOperation) (*image.ImageFile, error) {
 	var (
 		err    error

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	stdimage "image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -717,4 +718,94 @@ func TestICOSource(t *testing.T) {
 	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &info))
 	assert.Equal(t, 48, info.Width)
 	assert.Equal(t, "ico", info.Format)
+}
+
+func TestFaceGravity(t *testing.T) {
+	ts := tests.NewImageServer()
+	defer ts.Close()
+	enabled := `{"port": 3001, "options": {"enable_prometheus": true, "enable_info": true}, "engine": {"face_detection": {"enabled": true}}}`
+	thumbnail := func(fixture, gravity string) string {
+		return fmt.Sprintf("http://example.com/display?url=%s/%s&op=thumbnail&w=200&h=200&fmt=png&gravity=%s", ts.URL, fixture, gravity)
+	}
+	// whiteness returns the share of white pixels of the image of a response
+	whiteness := func(t *testing.T, res *httptest.ResponseRecorder) float64 {
+		t.Helper()
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		img, err := png.Decode(res.Body)
+		require.NoError(t, err)
+		var white int
+		bounds := img.Bounds()
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			for x := bounds.Min.X; x < bounds.Max.X; x++ {
+				if r, g, b, _ := img.At(x, y).RGBA(); r > 0xf000 && g > 0xf000 && b > 0xf000 {
+					white++
+				}
+			}
+		}
+		return float64(white) / float64(bounds.Dx()*bounds.Dy())
+	}
+
+	t.Run("disabled", func(t *testing.T) {
+		res := serve(t, `{"port": 3001}`, thumbnail("offcenter.jpg", "face"), nil)
+		assert.Equal(t, http.StatusBadRequest, res.Code)
+		assert.Contains(t, res.Body.String(), "face_detection")
+	})
+
+	for name, content := range map[string]string{
+		"goimage": enabled,
+		"vips":    `{"port": 3001, "engine": {"face_detection": {"enabled": true}, ` + vipsBackends + `}}`,
+	} {
+		t.Run("the face is kept with "+name, func(t *testing.T) {
+			// offcenter.jpg is a portrait (with a white speech bubble) at the right of a white canvas
+			assert.Greater(t, whiteness(t, serve(t, content, thumbnail("offcenter.jpg", "center"), nil)), 0.95,
+				"a centered crop misses the portrait")
+			assert.Less(t, whiteness(t, serve(t, content, thumbnail("offcenter.jpg", "face"), nil)), 0.3,
+				"the portrait is kept")
+		})
+
+		t.Run("without face with "+name, func(t *testing.T) {
+			res := serve(t, content, thumbnail("avatar.png", "face"), nil)
+			require.Equal(t, http.StatusOK, res.Code, "the smart gravity with vips, the center otherwise")
+		})
+	}
+
+	t.Run("the first operation only", func(t *testing.T) {
+		location := fmt.Sprintf("http://example.com/display?url=%s/offcenter.jpg&op=thumbnail&w=200&h=200&gravity=face&op=op:resize+w:100", ts.URL)
+		res := serve(t, enabled, location, nil)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	})
+
+	t.Run("metrics", func(t *testing.T) {
+		tests.Run(t, func(t *testing.T, suite *tests.Suite) {
+			srv, err := server.New(context.Background(), suite.Config)
+			require.NoError(t, err)
+			for _, location := range []string{thumbnail("offcenter.jpg", "face"), thumbnail("avatar.png", "face")} {
+				res := httptest.NewRecorder()
+				srv.ServeHTTP(res, httptest.NewRequest("GET", location, nil))
+				require.Equal(t, http.StatusOK, res.Code)
+			}
+
+			res := httptest.NewRecorder()
+			srv.ServeHTTP(res, httptest.NewRequest("GET", "http://example.com/metrics", nil))
+			assert.Contains(t, res.Body.String(), `picfit_stage_seconds_count{stage="detect"}`)
+			assert.Contains(t, res.Body.String(), `picfit_face_detections_total{result="found"}`)
+			assert.Contains(t, res.Body.String(), `picfit_face_detections_total{result="none"}`)
+		}, tests.WithConfig(enabled))
+	})
+
+	t.Run("info", func(t *testing.T) {
+		res := serve(t, enabled, fmt.Sprintf("http://example.com/info?url=%s/offcenter.jpg", ts.URL), nil)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		var info picfit.SourceInfo
+		require.NoError(t, json.Unmarshal(res.Body.Bytes(), &info))
+		require.Len(t, info.Faces, 1)
+		assert.InDelta(t, 0.83, info.Faces[0].X, 0.03)
+
+		res = serve(t, enabled, fmt.Sprintf("http://example.com/info?url=%s/avatar.png", ts.URL), nil)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		assert.Contains(t, res.Body.String(), `"faces":[]`, "no face, the detection ran")
+
+		res = serve(t, `{"port": 3001, "options": {"enable_info": true}}`, fmt.Sprintf("http://example.com/info?url=%s/offcenter.jpg", ts.URL), nil)
+		assert.NotContains(t, res.Body.String(), "faces", "without detection")
+	})
 }

@@ -53,6 +53,9 @@ const (
 	GravitySmart = "smart"
 	// GravityEntropy keeps the area with the most details, as detected by libvips.
 	GravityEntropy = "entropy"
+	// GravityFace keeps the faces in view, as detected once engine.face_detection is enabled,
+	// else the area of GravitySmart.
+	GravityFace = "face"
 )
 
 var Gravities = []string{
@@ -67,6 +70,7 @@ var Gravities = []string{
 	GravitySouthWest,
 	GravitySmart,
 	GravityEntropy,
+	GravityFace,
 }
 
 const FilterBlur = "blur"

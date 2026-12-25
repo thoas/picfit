@@ -5,6 +5,7 @@ require (
 	github.com/cshum/vipsgen v1.3.11
 	github.com/cstockton/go-conv v0.0.0-20170524002450-66a2b2ba36e1
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc
+	github.com/esimov/pigo v1.6.0
 	github.com/gen2brain/avif v0.6.0
 	github.com/getsentry/sentry-go v0.19.0
 	github.com/gin-gonic/contrib v0.0.0-20201101042839-6a891bf89f19

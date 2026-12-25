@@ -9,11 +9,12 @@ import (
 var defaultMetrics = newMetrics()
 
 type metrics struct {
-	histogram    *prometheus.HistogramVec
-	sourcePixels *prometheus.HistogramVec
-	stageSeconds *prometheus.HistogramVec
-	coalesced    prometheus.Counter
-	outputBytes  *prometheus.HistogramVec
+	histogram      *prometheus.HistogramVec
+	sourcePixels   *prometheus.HistogramVec
+	stageSeconds   *prometheus.HistogramVec
+	coalesced      prometheus.Counter
+	faceDetections *prometheus.CounterVec
+	outputBytes    *prometheus.HistogramVec
 	// concurrency limiter
 	limit   prometheus.Gauge
 	waiting prometheus.Gauge
@@ -25,6 +26,7 @@ const (
 	stageFetch     = "fetch"
 	stageCheck     = "check"
 	stageWait      = "wait"
+	stageDetect    = "detect"
 	stageTransform = "transform"
 	stageStore     = "store"
 )
@@ -48,7 +50,7 @@ func newMetrics() *metrics {
 			prometheus.HistogramOpts{
 				Name: "picfit_stage_seconds",
 				Help: "Duration of the stages of an image processing: fetch (source download), " +
-					"check (header and limits), wait (concurrency limiter), transform, store",
+					"check (header and limits), wait (concurrency limiter), detect (faces), transform, store",
 				Buckets: prometheus.ExponentialBuckets(0.001, 2.5, 12),
 			},
 			[]string{"stage"},
@@ -57,6 +59,10 @@ func newMetrics() *metrics {
 			Name: "picfit_coalesced_requests_total",
 			Help: "Requests served by the processing of an identical request received at the same time",
 		}),
+		faceDetections: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "picfit_face_detections_total",
+			Help: "Detections of faces for gravity=face, by result: found, none, error",
+		}, []string{"result"}),
 		// 1 KB up to 16 MB
 		outputBytes: prometheus.NewHistogramVec(
 			prometheus.HistogramOpts{
@@ -87,6 +93,6 @@ func observeStage(stage string, start time.Time) {
 
 func init() {
 	prometheus.MustRegister(defaultMetrics.histogram, defaultMetrics.sourcePixels,
-		defaultMetrics.stageSeconds, defaultMetrics.coalesced, defaultMetrics.outputBytes,
+		defaultMetrics.stageSeconds, defaultMetrics.coalesced, defaultMetrics.faceDetections, defaultMetrics.outputBytes,
 		defaultMetrics.limit, defaultMetrics.waiting, defaultMetrics.running)
 }

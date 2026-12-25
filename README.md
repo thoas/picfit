@@ -25,8 +25,9 @@ HTTP cache such as a CDN or [Varnish](https://varnish-cache.org/).
 
 ## Features
 
-- **Operations**: resize, thumbnail (with focal point and smart crop), fit with
-  padding, flip, rotate, blur, overlays, chainable in a single request.
+- **Operations**: resize, thumbnail (with focal point, smart crop and face
+  detection), fit with padding, flip, rotate, blur, overlays, chainable in a
+  single request.
 - **Formats**: JPEG, PNG, GIF, WebP, AVIF, BMP and JPEG XL output; HEIC, TIFF,
   ICO and SVG input; animated GIF and WebP are preserved.
 - **Responsive images**: automatic format negotiation (`Accept` header),
@@ -292,6 +293,8 @@ destination storage by default, for instance a read replica).
 | `PICFIT_ENGINE_PNG_COMPRESSION`               | `engine.png_compression`                 | PNG compression level, `1` to `9`, the encoder default by default      |
 | `PICFIT_ENGINE_AVIF_EFFORT`                   | `engine.avif_effort`                     | [AVIF encoder effort](#encoder-effort), `0` to `9`, `2` by default     |
 | `PICFIT_ENGINE_WEBP_EFFORT`                   | `engine.webp_effort`                     | [WebP encoder effort](#encoder-effort), `0` to `6`, `4` by default     |
+| `PICFIT_ENGINE_FACE_DETECTION_ENABLED`        | `engine.face_detection.enabled`          | Enables [`gravity=face`](#face-detection)                              |
+| `PICFIT_ENGINE_FACE_DETECTION_MIN_SCORE`      | `engine.face_detection.min_score`        | Confidence of a detected face, `5` by default                          |
 | `PICFIT_ENGINE_BACKENDS_VIPS_WEIGHT`          | `engine.backends.vips.weight`            | Order of the [vips backend](#backends)                                 |
 | `PICFIT_ENGINE_BACKENDS_VIPS_MIMETYPES`       | `engine.backends.vips.mimetypes`         | Output types handled, e.g. `image/jpeg,image/png,image/webp`           |
 | `PICFIT_ENGINE_BACKENDS_VIPS_CONCURRENCY`     | `engine.backends.vips.concurrency`       | libvips threads per image                                              |
@@ -745,7 +748,8 @@ Scales the image and crops it to exactly the requested width and height.
 - `gravity`: part of the image kept when there is no `focal`, `center` by
   default: `north`, `south`, `east`, `west`, `northeast`, `northwest`,
   `southeast`, `southwest`, `smart` (the most interesting area, detected by
-  libvips) or `entropy` (the area with the most details)
+  libvips), `entropy` (the area with the most details) or `face` (the faces,
+  see [Face detection](#face-detection))
 
 The part kept is the largest one of the requested shape, as centered on the
 focal point as the image allows. `smart` and `entropy` require the `vips`
@@ -770,6 +774,64 @@ backend.
 /display?path=photo.jpg&op=thumbnail&w=200&h=200&gravity=smart
 /display?path=photo.jpg&op=thumbnail&w=200&h=200&focal=0.7,0.3
 ```
+
+#### Face detection
+
+`gravity=face` keeps the faces of the image in view, once enabled:
+
+```json
+{
+  "engine": {
+    "face_detection": {
+      "enabled": true
+    }
+  }
+}
+```
+
+```
+/display?url=https://example.com/team.jpg&op=thumbnail&w=200&h=200&gravity=face
+```
+
+A 300x100 banner of a [photo](docs/examples/portrait.jpg):
+
+<table>
+  <tr>
+    <th>default (<code>center</code>)</th>
+    <th><code>gravity=smart</code></th>
+    <th><code>gravity=face</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/examples/thumbnail-portrait-center.jpg" alt="banner gravity=center" width="240"></td>
+    <td><img src="docs/examples/thumbnail-portrait-smart.jpg" alt="banner gravity=smart" width="240"></td>
+    <td><img src="docs/examples/thumbnail-portrait-face.jpg" alt="banner gravity=face" width="240"></td>
+  </tr>
+</table>
+
+```
+/display?path=portrait.jpg&op=thumbnail&w=300&h=100&gravity=face
+```
+
+<sub>Photo: Sultan Alneyadi in the cupola of the International Space Station,
+NASA (iss069e010671), public domain.</sub>
+
+- The faces are detected by [pigo](https://github.com/esimov/pigo), in pure
+  Go, on a copy of the image reduced to 512 pixels: about 50 ms per image,
+  whatever its size. Nothing leaves the server and nothing is stored but the
+  generated images.
+- The thumbnail is centered on all the faces when they fit in it, else on as
+  many of the largest ones as fit.
+- Without faces, `gravity=face` is `gravity=smart` when the `vips` backend
+  handles the image, `center` otherwise. An image is never refused for lack
+  of faces.
+- `min_score` is the confidence of a detection, `5` by default: lower to find
+  more faces, raise to avoid false ones.
+- pigo finds faces seen from the front; it misses most profiles, faces
+  hidden by sunglasses or a mask, and faces smaller than a twentieth of the
+  image. The first frame of an animation is used.
+- `gravity=face` applies to `thumbnail`, and to the first operation only of
+  [multiple operations](#multiple-operations). Without `engine.face_detection`
+  it returns `400 Bad Request`. [`/info`](#info) returns the faces detected.
 
 ### Fit
 
@@ -964,13 +1026,17 @@ without processing it, once enabled with `enable_info`:
   "format": "webp",
   "mimetype": "image/webp",
   "frames": 37,
+  "faces": [{"x": 0.83, "y": 0.45, "width": 0.1, "height": 0.4, "score": 7.96}],
   "size": 175940
 }
 ```
 
 Requests are signed like the other methods; the
 [source URL restrictions](#source-url-restrictions) and
-`max_source_file_size` apply.
+`max_source_file_size` apply. `faces` is only returned with
+[face detection](#face-detection): the faces of the upright image, the most
+confident first, their center (`x`, `y`) and size as fractions of the width
+and the height of the image.
 
 ### Upload
 
@@ -1508,7 +1574,9 @@ Among the Prometheus metrics:
 
 - `picfit_stage_seconds{stage}`: the duration of each stage of a processing,
   `fetch` (source download), `check` (header and limits), `wait` (concurrency
-  limiter), `transform` and `store`
+  limiter), `detect` (faces), `transform` and `store`
+- `picfit_face_detections_total{result}`: the [face detections](#face-detection),
+  by result: `found`, `none` or `error`
 - `picfit_operation_seconds{operation,backend,content_type}`: the duration of
   each operation
 - `picfit_source_image_pixels{format}`: the size of the sources
