@@ -25,6 +25,8 @@ type SourceInfo struct {
 	Frames int `json:"frames"`
 	// Size is the size of the source in bytes.
 	Size int `json:"size"`
+	// Faces are the faces of the source, the most confident first, once engine.face_detection is enabled.
+	Faces []backend.Face `json:"faces,omitzero"`
 }
 
 // Info reads the dimensions, format and number of frames of the source of the request, without processing it.
@@ -62,7 +64,22 @@ func (p *Processor) Info(c *gin.Context) (*SourceInfo, error) {
 		return nil, sourceError(ctx, err)
 	}
 
-	return probeInfo(data)
+	info, err := probeInfo(data)
+	if err != nil || p.faceMinScore == 0 {
+		return info, err
+	}
+
+	if image.IsICO(data) {
+		if data, err = image.ICOToPNG(data); err != nil {
+			return nil, fmt.Errorf("%w: %w", failure.ErrUnprocessableImage, err)
+		}
+	}
+	faces, err := backend.DetectFaces(data, p.faceMinScore)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", failure.ErrUnprocessableImage, err)
+	}
+	info.Faces = append([]backend.Face{}, faces.Faces...)
+	return info, nil
 }
 
 // probeInfo reads the header of the image with libvips, which reads more formats and counts frames,

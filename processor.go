@@ -66,6 +66,9 @@ type Processor struct {
 	urlClient *httppkg.Client
 
 	flights flightGroup
+
+	// faceMinScore is the confidence of a face for gravity=face, 0 when the detection is disabled.
+	faceMinScore float64
 }
 
 // HasFallbackImage reports whether an image is displayed instead of a source that cannot be retrieved.
@@ -544,6 +547,8 @@ func (p *Processor) process(ctx context.Context, req sourceRequest) (*processed,
 	ctxtimeout, cancel := context.WithTimeout(ctx, time.Second*time.Duration(p.config.Options.TransformTimeout))
 	defer cancel()
 
+	p.focusOnFaces(ctx, log, file, parameters)
+
 	var data []byte
 	if maxBytes > 0 && lossy(parameters.operations) {
 		data, err = p.transformUnder(ctxtimeout, parameters, maxBytes)
@@ -962,4 +967,73 @@ func (p *Processor) checkImageMaxDimension(imageconfig imagepkg.Config) error {
 		return binding.Errors{binding.NewError([]string{"dimensions"}, failure.ErrFileMaxDimensions.Error(), fmt.Sprintf("max pixels is %d, image is %d x %d", p.maxImagePixels, imageconfig.Width, imageconfig.Height))}
 	}
 	return nil
+}
+
+// focusOnFaces sets the focal point of the thumbnails with gravity=face on the
+// faces of the source, detected once. Without faces, they use the smart gravity
+// when libvips handles the image, the center otherwise. The first operation only
+// is applied to the source: the next ones do not look for faces.
+// source is the source file, whose stream is read in memory to detect the faces.
+func (p *Processor) focusOnFaces(ctx context.Context, log *slog.Logger, source *image.ImageFile, parameters *Parameters) {
+	fallback := constants.GravityCenter
+	if p.engine.Detects(parameters.output.ContentType()) {
+		fallback = constants.GravitySmart
+	}
+
+	var faces *backend.Faces
+	for i := range parameters.operations {
+		options := parameters.operations[i].Options
+		if options == nil || options.Gravity != constants.GravityFace {
+			continue
+		}
+		options.Gravity = fallback
+		// a thumbnail without both dimensions does not crop
+		if i > 0 || options.Focal != nil || parameters.operations[i].Operation != engine.Thumbnail ||
+			options.Width == 0 || options.Height == 0 {
+			continue
+		}
+
+		if faces == nil {
+			var err error
+			faces, err = p.detectFaces(ctx, log, source)
+			// the output is transformed from the source, read in memory
+			parameters.output.Stream = source.Stream
+			if err != nil {
+				continue
+			}
+		}
+		if focal, ok := faces.Focal(options.Width, options.Height); ok {
+			options.Focal = &focal
+		}
+	}
+}
+
+// detectFaces returns the faces of the source; the transformation reports a source it cannot read.
+func (p *Processor) detectFaces(ctx context.Context, log *slog.Logger, file *image.ImageFile) (*backend.Faces, error) {
+	start := time.Now()
+	if file.Stream == nil {
+		return nil, errors.New("image has no stream")
+	}
+	data, err := image.ReadAll(file.Stream)
+	file.Stream.Close()
+	file.Stream = image.NewBuffered(data)
+	if err != nil {
+		return nil, err
+	}
+
+	faces, err := backend.DetectFaces(data, p.faceMinScore)
+	observeStage(stageDetect, start)
+	if err != nil {
+		defaultMetrics.faceDetections.WithLabelValues("error").Inc()
+		log.WarnContext(ctx, "Faces cannot be detected", slog.Any("error", err))
+		return nil, err
+	}
+
+	result := "found"
+	if len(faces.Faces) == 0 {
+		result = "none"
+	}
+	defaultMetrics.faceDetections.WithLabelValues(result).Inc()
+	log.InfoContext(ctx, "Faces detected", slog.Int("faces", len(faces.Faces)), slog.Duration("duration", time.Since(start)))
+	return faces, nil
 }

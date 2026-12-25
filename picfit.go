@@ -117,6 +117,12 @@ func NewProcessor(ctx context.Context, cfg *config.Config) (*Processor, error) {
 	if cfg.Options.MaxImagePixels > 0 {
 		processor.maxImagePixels = cfg.Options.MaxImagePixels
 	}
+	if cfg.Engine.FaceDetectionEnabled() {
+		processor.faceMinScore = cfg.Engine.FaceDetection.MinScore
+		if processor.faceMinScore == 0 {
+			processor.faceMinScore = backend.DefaultFaceMinScore
+		}
+	}
 	processor.maxSourceFileSize = cfg.Options.MaxSourceFileSize
 	processor.maxAnimationFrames = cfg.Options.MaxAnimationFrames
 	if fallback := cfg.Options.FallbackImage; fallback != nil && (fallback.Path != "" || fallback.URL != "") {

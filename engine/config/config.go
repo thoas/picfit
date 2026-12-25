@@ -56,6 +56,20 @@ type Config struct {
 	AvifEffort *int `mapstructure:"avif_effort"`
 	// WebpEffort is the CPU effort of the WebP encoder, 0 (fastest) to 6, nil: 4, the libvips default.
 	WebpEffort *int `mapstructure:"webp_effort"`
+	// FaceDetection enables gravity=face.
+	FaceDetection *FaceDetection `mapstructure:"face_detection"`
+}
+
+// FaceDetection configures the detection of faces of gravity=face.
+type FaceDetection struct {
+	Enabled bool
+	// MinScore is the confidence below which a detection is not a face, 0: 5.
+	MinScore float64 `mapstructure:"min_score"`
+}
+
+// FaceDetectionEnabled tells whether gravity=face detects faces.
+func (c Config) FaceDetectionEnabled() bool {
+	return c.FaceDetection != nil && c.FaceDetection.Enabled
 }
 
 // Validate checks the ranges of the encoder settings.
@@ -71,6 +85,9 @@ func (c Config) Validate() error {
 		{"png_compression", &c.PngCompression, 0, 9},
 		{"avif_effort", c.AvifEffort, 0, 9},
 		{"webp_effort", c.WebpEffort, 0, 6},
+	}
+	if c.FaceDetection != nil && c.FaceDetection.MinScore < 0 {
+		return fmt.Errorf("engine.face_detection.min_score: %g is negative", c.FaceDetection.MinScore)
 	}
 	for _, check := range checks {
 		if check.value != nil && (*check.value < check.min || *check.value > check.max) {

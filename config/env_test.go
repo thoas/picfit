@@ -35,6 +35,8 @@ func TestLoadFromEnv(t *testing.T) {
 	t.Setenv("PICFIT_OPTIONS_MAX_IMAGE_DIMENSIONS_WIDTH", "8000")
 	t.Setenv("PICFIT_SENTRY_DSN", "https://key@sentry.example.com/1")
 	t.Setenv("PICFIT_SENTRY_TAGS", `{"env": "production"}`)
+	t.Setenv("PICFIT_ENGINE_FACE_DETECTION_ENABLED", "true")
+	t.Setenv("PICFIT_ENGINE_FACE_DETECTION_MIN_SCORE", "7.5")
 
 	cfg, err := LoadFromContent(`{
 	  "secret_key": "from the file",
@@ -76,6 +78,9 @@ func TestLoadFromEnv(t *testing.T) {
 	if cfg.Sentry == nil || cfg.Sentry.DSN != "https://key@sentry.example.com/1" ||
 		cfg.Sentry.Tags["env"] != "production" {
 		t.Fatalf("sentry = %#v", cfg.Sentry)
+	}
+	if !cfg.Engine.FaceDetectionEnabled() || cfg.Engine.FaceDetection.MinScore != 7.5 {
+		t.Fatalf("engine.face_detection = %#v", cfg.Engine.FaceDetection)
 	}
 }
 

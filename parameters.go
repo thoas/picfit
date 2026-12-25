@@ -265,6 +265,9 @@ func (p *Processor) newBackendOptionsFromParameters(operation engine.Operation, 
 	if ok && !slices.Contains(constants.Gravities, gravity) {
 		return nil, invalidParameter("gravity", fmt.Sprintf("available values are: %v", constants.Gravities))
 	}
+	if gravity == constants.GravityFace && p.faceMinScore == 0 {
+		return nil, invalidParameter("gravity", "face requires engine.face_detection to be enabled")
+	}
 
 	var extend bool
 	if e, ok := qs["extend"].(string); ok {
