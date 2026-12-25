@@ -793,6 +793,28 @@ backend.
 /display?url=https://example.com/team.jpg&op=thumbnail&w=200&h=200&gravity=face
 ```
 
+A 300x100 banner of a [photo](docs/examples/portrait.jpg):
+
+<table>
+  <tr>
+    <th>default (<code>center</code>)</th>
+    <th><code>gravity=smart</code></th>
+    <th><code>gravity=face</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/examples/thumbnail-portrait-center.jpg" alt="banner gravity=center" width="240"></td>
+    <td><img src="docs/examples/thumbnail-portrait-smart.jpg" alt="banner gravity=smart" width="240"></td>
+    <td><img src="docs/examples/thumbnail-portrait-face.jpg" alt="banner gravity=face" width="240"></td>
+  </tr>
+</table>
+
+```
+/display?path=portrait.jpg&op=thumbnail&w=300&h=100&gravity=face
+```
+
+<sub>Photo: Sultan Alneyadi in the cupola of the International Space Station,
+NASA (iss069e010671), public domain.</sub>
+
 - The faces are detected by [pigo](https://github.com/esimov/pigo), in pure
   Go, on a copy of the image reduced to 512 pixels: about 50 ms per image,
   whatever its size. Nothing leaves the server and nothing is stored but the
