@@ -162,7 +162,7 @@ func (s *HTTPServer) Init() error {
 			return func(c *gin.Context) {
 				beginning, recorder := s.Begin(c.Writer)
 				c.Next()
-				s.End(beginning, recorder)
+				s.End(beginning, stats.WithRecorder(recorder))
 			}
 		}())
 
