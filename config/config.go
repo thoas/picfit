@@ -77,6 +77,18 @@ type Options struct {
 	SignatureAlgorithms []string `mapstructure:"signature_algorithms"`
 	// EnableInfo enables the /info endpoint, which returns the dimensions and format of a source.
 	EnableInfo bool `mapstructure:"enable_info"`
+	// ReadHeaderTimeout is the timeout in seconds to read the headers of a request,
+	// DefaultReadHeaderTimeout when nil, 0 to fall back on ReadTimeout.
+	ReadHeaderTimeout *int `mapstructure:"read_header_timeout"`
+	// ReadTimeout is the timeout in seconds to read a request, its body included,
+	// DefaultReadTimeout when nil, 0 for no limit.
+	ReadTimeout *int `mapstructure:"read_timeout"`
+	// IdleTimeout is the time in seconds an idle keep-alive connection stays open,
+	// DefaultIdleTimeout when nil, 0 to fall back on ReadTimeout.
+	IdleTimeout *int `mapstructure:"idle_timeout"`
+	// ShutdownTimeout is the time in seconds left at shutdown to the requests and to the images
+	// being stored, DefaultShutdownTimeout when nil, 0 to stop at once.
+	ShutdownTimeout *int `mapstructure:"shutdown_timeout"`
 }
 
 // FallbackImage is an image displayed when the source cannot be retrieved
