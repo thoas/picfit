@@ -129,7 +129,8 @@ func (s *HTTPServer) Init() error {
 
 	if s.config.Sentry != nil {
 		if err := sentry.Init(sentry.ClientOptions{
-			Dsn: s.config.Sentry.DSN,
+			Dsn:  s.config.Sentry.DSN,
+			Tags: s.config.Sentry.Tags,
 		}); err != nil {
 			return err
 		}
