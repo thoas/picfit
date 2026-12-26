@@ -116,6 +116,13 @@ func URLParser(mimetypeDetectorType string, processor *picfit.Processor) gin.Han
 				return
 			}
 			if exists {
+				// the source is still needed when the stored image is processed again: forced, or
+				// purged from the storage. The fetch policy applies when it is downloaded.
+				if value, err := picfit.SourceURL(c); err == nil && value != "" {
+					if url, err := url.Parse(value); err == nil {
+						c.Set("url", url)
+					}
+				}
 				c.Next()
 				return
 			}
