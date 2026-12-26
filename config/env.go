@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/mitchellh/mapstructure"
+	"github.com/go-viper/mapstructure/v2"
 )
 
 // EnvPrefix starts the name of each environment variable picfit reads its
@@ -110,7 +110,7 @@ func fromEnv(config *Config) error {
 	}
 
 	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
-		DecodeHook:       mapstructure.StringToSliceHookFunc(","),
+		DecodeHook:       mapstructure.StringToWeakSliceHookFunc(","),
 		WeaklyTypedInput: true,
 		Result:           config,
 	})

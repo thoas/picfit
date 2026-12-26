@@ -54,8 +54,11 @@ func FromStorage(ctx context.Context, storage *storagepkg.Storage, filepath stri
 	contentType := file.ContentType()
 
 	headers := map[string]string{
-		"Last-Modified": stat.ModifiedTime.Format(constants.ModifiedTimeFormat),
-		"Content-Type":  contentType,
+		"Content-Type": contentType,
+	}
+	// unknown when the HTTP server of an http+ storage does not send it
+	if !stat.ModifiedTime.IsZero() {
+		headers["Last-Modified"] = stat.ModifiedTime.Format(constants.ModifiedTimeFormat)
 	}
 	file.Stream = f
 	file.Headers = headers

@@ -82,11 +82,11 @@ store.
 ### Docker
 
 Images are published on [Docker Hub](https://hub.docker.com/r/thoas/picfit)
-for every tag. They ship libvips, the HEIC and AVIF codecs and gifsicle.
-libvips is built from source, its latest release: Debian ships 8.16, whose
-PNG encoding is 1.7 times slower. It quantizes GIF colors with
-[quantizr](https://github.com/DarthSim/quantizr) instead of libimagequant,
-3 times faster.
+for every tag, for amd64 and arm64. They ship libvips, the HEIC and AVIF
+codecs and gifsicle. libvips is built from source, its latest release: Debian
+ships 8.16, whose PNG encoding is 1.7 times slower. It quantizes GIF colors
+with [quantizr](https://github.com/DarthSim/quantizr) instead of
+libimagequant, 3 times faster.
 
 ```sh
 docker run --rm -p 3001:3001 -v $(pwd)/config.json:/config.json \
@@ -179,6 +179,12 @@ The configuration is a JSON file, or environment variables (see
 | `http+fs`   | File system, images are loaded over HTTP from `base_url`     |
 | `http+s3`   | Amazon S3, images are loaded over HTTP from `base_url`       |
 | `http+dos3` | DigitalOcean Spaces, images are loaded over HTTP from `base_url` |
+
+The `http+` storages read every image from `base_url`; `location` and the
+credentials are only used to write (uploads, generated images) and to delete.
+With `http+fs`, `a.jpg` is read from `{base_url}/a.jpg`; with `http+s3` and
+`http+dos3`, from `{base_url}/{location}/a.jpg`. Without a `dst` storage, the
+generated images are written to `src` and must be served by `base_url` too.
 
 ### Environment variables
 
@@ -335,6 +341,10 @@ destination storage by default, for instance a read replica).
 | `PICFIT_OPTIONS_MAX_ANIMATION_FRAMES`                | `options.max_animation_frames`                | Maximum number of frames of an animation                                    |
 | `PICFIT_OPTIONS_SOURCE_TIMEOUT`                      | `options.source_timeout`                      | Timeout in seconds to download a source, `10` by default                    |
 | `PICFIT_OPTIONS_TRANSFORM_TIMEOUT`                   | `options.transform_timeout`                   | Timeout in seconds of a transformation, `10` by default                     |
+| `PICFIT_OPTIONS_READ_HEADER_TIMEOUT`                 | `options.read_header_timeout`                 | Timeout in seconds to read the headers of a [request](#timeouts), `10` by default |
+| `PICFIT_OPTIONS_READ_TIMEOUT`                        | `options.read_timeout`                        | Timeout in seconds to read a whole [request](#timeouts), `60` by default    |
+| `PICFIT_OPTIONS_IDLE_TIMEOUT`                        | `options.idle_timeout`                        | Seconds an idle [connection](#timeouts) stays open, `620` by default        |
+| `PICFIT_OPTIONS_SHUTDOWN_TIMEOUT`                    | `options.shutdown_timeout`                    | Seconds left to the work in progress at [shutdown](#timeouts), `30` by default |
 | `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT`            | `options.max_processor_concurrent`            | Maximum number of [concurrent operations](#concurrency-limiter), the CPUs by default, `0` for no limit |
 | `PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT_OPERATIONS` | `options.max_processor_concurrent_operations` | Operations concerned, e.g. `resize,thumbnail,fit`, every operation but `noop` by default |
 | `PICFIT_OPTIONS_FREE_MEMORY_INTERVAL`                | `options.free_memory_interval`                | Seconds between the [returns of the freed memory](#other-options) to the system, `10` by default, `0` disables them |
@@ -957,6 +967,12 @@ do not change for a given URL, so a CDN can keep them for long:
 }
 ```
 
+A request whose `If-None-Match` header holds the `ETag` of the image, or with
+an `If-Modified-Since` header, is answered `304 Not Modified` without the image
+while its key is in the key/value store. The `ETag` identifies the parameters
+of the image, not its content: after replacing a source under the same path,
+[delete](#deletion) its images or change the URL.
+
 Identical requests received while their image is processed share this
 processing: the source is downloaded and transformed once. The processing
 stops when no request waits for it.
@@ -1376,7 +1392,7 @@ source returns `400 Bad Request`.
 | ------------------------------ | ----------------------------------------------------------------------------------- |
 | `max_source_file_size`         | Maximum size of a source in bytes; it is read up to this size                       |
 | `max_animation_frames`         | Maximum number of frames of an animated GIF or WebP                                 |
-| `source_timeout`               | Timeout in seconds to download a source from its URL, `10` by default               |
+| `source_timeout`               | Timeout in seconds to download a source from its URL or a `base_url`, `10` by default |
 | `max_image_dimensions`         | Maximum `width` and `height` of a source                                            |
 | `max_image_pixels`             | Maximum number of pixels (width × height), which drives the memory needed to decode |
 
@@ -1538,6 +1554,27 @@ growing with every request. The download of the source does not take a slot.
 ```
 
 `max_processor_concurrent: 0` disables the limiter.
+
+### Timeouts
+
+The server closes the connections of the clients too slow to send their
+request, and finishes its work before it stops:
+
+| Option                | Default | Description                                                                                 |
+| --------------------- | ------- | ------------------------------------------------------------------------------------------- |
+| `read_header_timeout` | `10`    | Seconds to receive the headers of a request, `0` to use `read_timeout`                      |
+| `read_timeout`        | `60`    | Seconds to receive a whole request, the body of an upload included, `0` for no limit        |
+| `idle_timeout`        | `620`   | Seconds an idle keep-alive connection stays open, `0` to use `read_timeout`                 |
+| `shutdown_timeout`    | `30`    | Seconds left at shutdown to the requests in progress, and to the images still being stored  |
+
+Raise `read_timeout` if large files are uploaded over slow connections. Keep
+`idle_timeout` above the one of your load balancer, which otherwise answers
+`502` from time to time.
+
+On `SIGTERM` or `SIGINT`, picfit refuses new connections and waits up to
+`shutdown_timeout`; a second signal stops it at once. The orchestrator must
+wait as long before killing it: `docker stop` waits 10 seconds by default
+(`docker stop -t 30`), Kubernetes 30 (`terminationGracePeriodSeconds`).
 
 ### Other options
 
