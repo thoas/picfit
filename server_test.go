@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/thoas/picfit"
 	"github.com/thoas/picfit/config"
 	"github.com/thoas/picfit/server"
 )
@@ -186,7 +187,9 @@ func TestIfNoneMatch(t *testing.T) {
 		"storage": {"src": {"type": "fs", "location": "tests/fixtures"}, "dst": {"type": "fs", "location": %q}}
 	}`, t.TempDir()))
 	require.NoError(t, err)
-	srv, err := server.New(context.Background(), cfg)
+	processor, err := picfit.NewProcessor(context.Background(), cfg)
+	require.NoError(t, err)
+	srv, err := server.NewHTTPServer(cfg, processor)
 	require.NoError(t, err)
 
 	get := func(path, query string, headers map[string]string) *httptest.ResponseRecorder {
@@ -196,6 +199,8 @@ func TestIfNoneMatch(t *testing.T) {
 		}
 		res := httptest.NewRecorder()
 		srv.ServeHTTP(res, req)
+		// the image is stored after the response: the next request would read a file being written
+		require.NoError(t, processor.Wait(context.Background()))
 		return res
 	}
 
@@ -204,8 +209,6 @@ func TestIfNoneMatch(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.Code)
 	etag := res.Header().Get("ETag")
 	require.NotEmpty(t, etag)
-	// stored synchronously
-	require.Equal(t, http.StatusOK, get("/get", "", nil).Code)
 
 	const since = "Mon, 02 Jan 2006 15:04:05 GMT"
 	for _, tt := range []struct {
