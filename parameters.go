@@ -170,11 +170,10 @@ func (p *Processor) newEngineOperationFromQuery(ctx context.Context, op string, 
 	}
 
 	for i := range imagePaths {
-		if _, err := p.sourceStorage.Stat(ctx, imagePaths[i]); errors.Is(err, gostorages.ErrNotExist) {
+		file, err := image.FromStorage(ctx, p.sourceStorage, imagePaths[i])
+		if errors.Is(err, gostorages.ErrNotExist) {
 			return nil, errors.Wrapf(failure.ErrFileNotExists, "file does not exist: %s", imagePaths[i])
 		}
-
-		file, err := image.FromStorage(ctx, p.sourceStorage, imagePaths[i])
 		if err != nil {
 			return nil, errors.Wrapf(err, "unable to load file from storage: %s", imagePaths[i])
 		}
