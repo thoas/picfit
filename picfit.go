@@ -59,8 +59,13 @@ func NewProcessor(ctx context.Context, cfg *config.Config) (*Processor, error) {
 		}
 	}
 
+	storageClientOptions := []httppkg.ClientOption{httppkg.WithUserAgent(cfg.Options.DefaultUserAgent)}
+	if cfg.Options.SourceTimeout > 0 {
+		storageClientOptions = append(storageClientOptions, httppkg.WithClientTimeout(time.Duration(cfg.Options.SourceTimeout)*time.Second))
+	}
+	// base_url comes from the configuration: the fetch policy of the user urls does not apply to the storages
 	sourceStorage, destinationStorage, destinationReadOnlyStorage, err := storage.New(ctx,
-		log.With(slog.String("logger", "storage")), cfg.Storage)
+		log.With(slog.String("logger", "storage")), cfg.Storage, storageClientOptions...)
 	if err != nil {
 		return nil, err
 	}
@@ -78,13 +83,7 @@ func NewProcessor(ctx context.Context, cfg *config.Config) (*Processor, error) {
 		slog.String("engine", e.String()))
 
 	policy := httppkg.NewFetchPolicy(cfg.Options.BlockPrivateNetworks, cfg.Options.AllowedSourceHosts)
-	clientOptions := []httppkg.ClientOption{
-		httppkg.WithUserAgent(cfg.Options.DefaultUserAgent),
-		httppkg.WithFetchPolicy(policy),
-	}
-	if cfg.Options.SourceTimeout > 0 {
-		clientOptions = append(clientOptions, httppkg.WithClientTimeout(time.Duration(cfg.Options.SourceTimeout)*time.Second))
-	}
+	clientOptions := append(storageClientOptions, httppkg.WithFetchPolicy(policy))
 
 	processor := &Processor{
 		Logger: log,

@@ -180,6 +180,12 @@ The configuration is a JSON file, or environment variables (see
 | `http+s3`   | Amazon S3, images are loaded over HTTP from `base_url`       |
 | `http+dos3` | DigitalOcean Spaces, images are loaded over HTTP from `base_url` |
 
+The `http+` storages read every image from `base_url`; `location` and the
+credentials are only used to write (uploads, generated images) and to delete.
+With `http+fs`, `a.jpg` is read from `{base_url}/a.jpg`; with `http+s3` and
+`http+dos3`, from `{base_url}/{location}/a.jpg`. Without a `dst` storage, the
+generated images are written to `src` and must be served by `base_url` too.
+
 ### Environment variables
 
 Every setting can be given by an environment variable, which wins over the
@@ -1376,7 +1382,7 @@ source returns `400 Bad Request`.
 | ------------------------------ | ----------------------------------------------------------------------------------- |
 | `max_source_file_size`         | Maximum size of a source in bytes; it is read up to this size                       |
 | `max_animation_frames`         | Maximum number of frames of an animated GIF or WebP                                 |
-| `source_timeout`               | Timeout in seconds to download a source from its URL, `10` by default               |
+| `source_timeout`               | Timeout in seconds to download a source from its URL or a `base_url`, `10` by default |
 | `max_image_dimensions`         | Maximum `width` and `height` of a source                                            |
 | `max_image_pixels`             | Maximum number of pixels (width × height), which drives the memory needed to decode |
 

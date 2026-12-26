@@ -32,10 +32,20 @@ type Storage struct {
 	cfg     StorageConfig
 }
 
+// isFS reports whether the files are on the file system, whose storage already applies Location.
+func (s *Storage) isFS() bool {
+	storage := s.storage
+	if wrapper, ok := storage.(*HTTPStorage); ok {
+		storage = wrapper.Storage
+	}
+	_, ok := storage.(*fsstorage.Storage)
+	return ok
+}
+
 // URL returns the filepath prefixed with BaseURL from storage.
 func (s *Storage) URL(filepath string) string {
 	if s.cfg.BaseURL != "" {
-		if _, ok := s.storage.(*fsstorage.Storage); ok || s.cfg.Location == "" {
+		if s.isFS() || s.cfg.Location == "" {
 			return strings.Join([]string{s.cfg.BaseURL, filepath}, "/")
 		}
 
@@ -47,7 +57,7 @@ func (s *Storage) URL(filepath string) string {
 
 // Path returns the filepath prefixed with Location from storage.
 func (s *Storage) Path(filepath string) string {
-	if _, ok := s.storage.(*fsstorage.Storage); ok {
+	if s.isFS() {
 		return filepath
 	}
 
@@ -105,8 +115,9 @@ func (s *Storage) Delete(ctx context.Context, path string) error {
 	return s.storage.Delete(ctx, s.Path(path))
 }
 
-// New return destination and source storages from config
-func New(ctx context.Context, log *slog.Logger, cfg *Config) (*Storage, *Storage, *Storage, error) {
+// New return destination and source storages from config.
+// clientOptions configure the HTTP client of the http+ storages.
+func New(ctx context.Context, log *slog.Logger, cfg *Config, clientOptions ...http.ClientOption) (*Storage, *Storage, *Storage, error) {
 	if cfg == nil {
 		storage := &Storage{storage: &DummyStorage{}}
 
@@ -124,7 +135,7 @@ func New(ctx context.Context, log *slog.Logger, cfg *Config) (*Storage, *Storage
 	)
 
 	if cfg.Source != nil {
-		sourceStorage, err = newStorage(ctx, cfg.Source)
+		sourceStorage, err = newStorage(ctx, cfg.Source, clientOptions...)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -136,7 +147,7 @@ func New(ctx context.Context, log *slog.Logger, cfg *Config) (*Storage, *Storage
 	}
 
 	if cfg.Destination != nil {
-		destinationStorage, err = newStorage(ctx, cfg.Destination)
+		destinationStorage, err = newStorage(ctx, cfg.Destination, clientOptions...)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -156,7 +167,7 @@ func New(ctx context.Context, log *slog.Logger, cfg *Config) (*Storage, *Storage
 	}
 
 	if cfg.DestinationReadOnly != nil {
-		destinationReadOnlyStorage, err = newStorage(ctx, cfg.DestinationReadOnly)
+		destinationReadOnlyStorage, err = newStorage(ctx, cfg.DestinationReadOnly, clientOptions...)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -187,25 +198,27 @@ func New(ctx context.Context, log *slog.Logger, cfg *Config) (*Storage, *Storage
 		}, nil
 }
 
-func newStorage(ctx context.Context, cfg *StorageConfig) (gostorages.Storage, error) {
+func newStorage(ctx context.Context, cfg *StorageConfig, clientOptions ...http.ClientOption) (gostorages.Storage, error) {
 	if cfg == nil {
 		return &DummyStorage{}, nil
 	}
 
-	if strings.HasPrefix(cfg.Type, httpStoragePrefix) && cfg.BaseURL == "" {
-		return nil, fmt.Errorf("HTTP Wrapper cannot be used without setting *base_url* in config")
-	}
-
 	switch cfg.Type {
-	case httpS3StorageType:
-		cfg.Type = s3StorageType
+	case httpFSStorageType, httpS3StorageType, httpDOs3StorageType:
+		if cfg.BaseURL == "" {
+			return nil, fmt.Errorf("HTTP Wrapper cannot be used without setting *base_url* in config")
+		}
 
-		storage, err := newStorage(ctx, cfg)
+		// a copy: the configuration keeps its type, it can be used to create other storages
+		wrapped := *cfg
+		wrapped.Type = strings.TrimPrefix(cfg.Type, httpStoragePrefix)
+
+		storage, err := newStorage(ctx, &wrapped)
 		if err != nil {
 			return nil, err
 		}
 
-		return NewHTTPStorage(storage, http.NewClient()), nil
+		return newHTTPStorageFromBaseURL(storage, http.NewClient(clientOptions...), cfg.BaseURL)
 	case s3StorageType:
 		return s3storage.NewStorage(s3storage.Config{
 			AccessKeyID:     cfg.AccessKeyID,
@@ -214,15 +227,6 @@ func newStorage(ctx context.Context, cfg *StorageConfig) (gostorages.Storage, er
 			Bucket:          cfg.BucketName,
 			Endpoint:        cfg.Endpoint,
 		})
-	case httpDOs3StorageType:
-		cfg.Type = DOs3StorageType
-
-		storage, err := newStorage(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-
-		return NewHTTPStorage(storage, http.NewClient()), nil
 	case DOs3StorageType:
 		region := cfg.Region
 		return s3storage.NewStorage(s3storage.Config{
@@ -236,15 +240,6 @@ func newStorage(ctx context.Context, cfg *StorageConfig) (gostorages.Storage, er
 		return gcstorage.NewStorage(ctx, cfg.SecretAccessKey, cfg.BucketName)
 	case fsStorageType:
 		return fsstorage.NewStorage(fsstorage.Config{Root: cfg.Location}), nil
-	case httpFSStorageType:
-		cfg.Type = fsStorageType
-
-		storage, err := newStorage(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-
-		return NewHTTPStorage(storage, http.NewClient()), nil
 	}
 
 	return nil, fmt.Errorf("storage %s does not exist", cfg.Type)
