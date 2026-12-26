@@ -76,6 +76,12 @@ func (h handlers) display(c *gin.Context) error {
 		picfit.WithAsync(true),
 		picfit.WithLoad(true),
 		picfit.WithFallback(true))
+	if errors.Is(err, failure.ErrFileNotModified) {
+		// a 304 has the caching headers of the 200 it replaces
+		c.Header("ETag", c.GetString("key"))
+		c.Header("Cache-Control", h.cacheControl)
+		return err
+	}
 	if err != nil {
 		return err
 	}

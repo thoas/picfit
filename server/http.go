@@ -27,6 +27,7 @@ type HTTPServer struct {
 	config    *config.Config
 	engine    *gin.Engine
 	processor *picfit.Processor
+	timeouts  timeouts
 }
 
 func NewHTTPServer(cfg *config.Config, processor *picfit.Processor) (*HTTPServer, error) {
@@ -46,6 +47,12 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 func (s *HTTPServer) Init() error {
+	timeouts, err := newTimeouts(s.config.Options)
+	if err != nil {
+		return err
+	}
+	s.timeouts = timeouts
+
 	presets, err := middleware.ParsePresets(s.config.Options.Presets)
 	if err != nil {
 		return fmt.Errorf("options.presets: %w", err)
@@ -294,11 +301,14 @@ func prometheusHandler() gin.HandlerFunc {
 func (s *HTTPServer) Run(ctx context.Context) error {
 	addr := fmt.Sprintf(":%s", strconv.Itoa(s.config.Port))
 	srv := &http.Server{
-		Addr:    addr,
-		Handler: s.engine.Handler(),
+		Addr:              addr,
+		Handler:           s.engine.Handler(),
+		ReadHeaderTimeout: s.timeouts.readHeader,
+		ReadTimeout:       s.timeouts.read,
+		IdleTimeout:       s.timeouts.idle,
 	}
 
-	cerr := make(chan error)
+	cerr := make(chan error, 1)
 	go func() {
 		s.processor.Logger.Debug(fmt.Sprintf("Starting HTTP server on %s", addr))
 		cerr <- srv.ListenAndServe()
@@ -308,9 +318,13 @@ func (s *HTTPServer) Run(ctx context.Context) error {
 		return err
 	case <-ctx.Done():
 		s.processor.Logger.Debug("Shutting down HTTP server")
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), s.timeouts.shutdown)
 		defer cancel()
 		if err := srv.Shutdown(ctx); err != nil {
+			return fmt.Errorf("requests are still processed at shutdown: %w", err)
+		}
+		// the images displayed are stored after their response
+		if err := s.processor.Wait(ctx); err != nil {
 			return err
 		}
 

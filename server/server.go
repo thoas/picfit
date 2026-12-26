@@ -37,6 +37,8 @@ func Run(ctx context.Context, path string) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// a second signal stops the server at once, without waiting for the end of the shutdown
+	context.AfterFunc(ctx, stop)
 
 	g, _ := errgroup.WithContext(context.Background())
 
