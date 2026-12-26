@@ -74,6 +74,13 @@ func (s *Storage) Save(ctx context.Context, content io.Reader, path string) erro
 		return err
 	}
 	filepath := s.Path(path)
+	storage := s.storage
+	if wrapper, ok := storage.(*HTTPStorage); ok {
+		storage = wrapper.Storage
+	}
+	if _, ok := storage.(*fsstorage.Storage); ok {
+		return saveFile(s.cfg.Location, filepath, content)
+	}
 	return s.storage.Save(ctx, content, filepath)
 }
 
