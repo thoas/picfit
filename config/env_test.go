@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/spf13/viper"
+
+	"github.com/thoas/picfit/engine"
 )
 
 func TestEnvName(t *testing.T) {
@@ -186,5 +188,23 @@ func TestLoadFastJpegShrink(t *testing.T) {
 				t.Fatalf("fast_jpeg_shrink = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// A comma-separated variable also fills the lists whose elements are of a type
+// of their own, not only the []string ones.
+func TestLoadOperationsFromEnv(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+
+	t.Setenv("PICFIT_OPTIONS_MAX_PROCESSOR_CONCURRENT_OPERATIONS", "resize,thumbnail")
+
+	cfg, err := LoadFromContent(`{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []engine.Operation{engine.Resize, engine.Thumbnail}
+	if got := cfg.Options.MaxProcessorConcurrentOperations; !reflect.DeepEqual(got, want) {
+		t.Fatalf("options.max_processor_concurrent_operations = %#v, want %#v", got, want)
 	}
 }
