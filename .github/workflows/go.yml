@@ -38,9 +38,17 @@ jobs:
           REDIS_PORT: 6379
 
   # Builds the published image, whose libvips and quantizr are built from
-  # source, and checks that it serves every output format.
+  # source, and checks that it serves every output format, on each platform.
   docker:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - name: Check out repository code
@@ -54,11 +62,11 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           load: true
           tags: picfit:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
 
       - name: Smoke test
         run: tests/docker/smoke.sh picfit:ci
