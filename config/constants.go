@@ -31,4 +31,19 @@ const (
 
 	// DefaultTransformTimeout is the default timeout in seconds of an image transformation
 	DefaultTransformTimeout = 10
+
+	// DefaultReadHeaderTimeout is the default timeout in seconds to read the headers of a request
+	DefaultReadHeaderTimeout = 10
+
+	// DefaultReadTimeout is the default timeout in seconds to read a whole request, its body included
+	DefaultReadTimeout = 60
+
+	// DefaultIdleTimeout is the default time in seconds an idle keep-alive connection stays open.
+	// It exceeds the one of the usual load balancers (60 seconds for AWS, 600 for Google Cloud):
+	// they answer 502 when picfit closes first a connection they are reusing.
+	DefaultIdleTimeout = 620
+
+	// DefaultShutdownTimeout is the default time in seconds left at shutdown to the requests
+	// and to the images being stored
+	DefaultShutdownTimeout = 30
 )

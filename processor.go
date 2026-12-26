@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cstockton/go-conv"
@@ -66,6 +67,9 @@ type Processor struct {
 	urlClient *httppkg.Client
 
 	flights flightGroup
+
+	// stores counts the images being stored after their response.
+	stores sync.WaitGroup
 
 	// faceMinScore is the confidence of a face for gravity=face, 0 when the detection is disabled.
 	faceMinScore float64
@@ -161,6 +165,23 @@ func (p *Processor) Store(ctx context.Context, log *slog.Logger, filepath string
 	}
 
 	return nil
+}
+
+// Wait waits for the images being stored after their response, until ctx is done.
+// It is called at shutdown, once no request is processed anymore.
+func (p *Processor) Wait(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		p.stores.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("images are still being stored: %w", ctx.Err())
+	}
 }
 
 // DeleteChild remove a child from store and storage
@@ -273,10 +294,16 @@ func (p *Processor) ProcessContext(c *gin.Context, opts ...Option) (*image.Image
 		options  = newOptions(opts...)
 		ctx      = c.Request.Context()
 		log      = p.Logger.With(slog.String("key", storeKey))
+
+		modifiedSince = c.Request.Header.Get("If-Modified-Since")
+		conditional   = modifiedSince != ""
 	)
 
-	modifiedSince := c.Request.Header.Get("If-Modified-Since")
-	if modifiedSince != "" && force == "" {
+	if options.Load {
+		// display is the only response with an ETag
+		conditional = isConditional(c.Request, storeKey)
+	}
+	if conditional && force == "" {
 		exists, err := p.store.Exists(ctx, storeKey)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", failure.ErrStoreUnavailable, err)
@@ -284,7 +311,8 @@ func (p *Processor) ProcessContext(c *gin.Context, opts ...Option) (*image.Image
 
 		if exists {
 			log.InfoContext(ctx, "Cache key already exists on store, file not modified",
-				slog.String("modified-since", modifiedSince))
+				slog.String("modified-since", modifiedSince),
+				slog.String("none-match", c.Request.Header.Get("If-None-Match")))
 
 			return nil, failure.ErrFileNotModified
 		}
@@ -567,6 +595,8 @@ func (p *Processor) process(ctx context.Context, req sourceRequest) (*processed,
 	file.Filepath = fmt.Sprintf("%s.%s", filename, file.Format())
 	file.Storage = p.destinationStorage
 	file.Key = storeKey
+	// the source's own ETag, received with a url, is not the one of the generated image
+	delete(file.Headers, "Etag")
 	file.Headers["ETag"] = storeKey
 
 	file.StorageStream = bytes.NewReader(data)
@@ -577,14 +607,14 @@ func (p *Processor) process(ctx context.Context, req sourceRequest) (*processed,
 		file.Headers["Cache-Control"] = "no-cache"
 		file.Status = p.fallbackStatus
 	case options.Async:
-		go func() {
+		p.stores.Go(func() {
 			storectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second*60)
 			defer cancel()
 
 			if err := p.Store(storectx, log, filepath, file); err != nil {
 				log.ErrorContext(storectx, "storage failed", slog.Any("error", err))
 			}
-		}()
+		})
 	default:
 		if err := p.Store(ctx, log, filepath, file); err != nil {
 			log.ErrorContext(ctx, "storage failed", slog.Any("error", err))
