@@ -229,6 +229,10 @@ func (p *Processor) Delete(ctx context.Context, filepath string) error {
 	}
 
 	err := p.sourceStorage.Delete(ctx, filepath)
+	if stderrors.Is(err, os.ErrNotExist) {
+		// served by the base_url of an http+fs storage, but not from its location
+		return errors.Wrapf(failure.ErrFileNotExists, "unable to delete, file does not exist: %s", filepath)
+	}
 	if err != nil {
 		return errors.Wrapf(err, "unable to delete %s on source storage", filepath)
 	}
@@ -783,10 +787,11 @@ func (p *Processor) source(ctx context.Context, req sourceRequest) (*image.Image
 	}
 
 	filepath, _ := req.qs["path"].(string)
-	if !p.FileExists(ctx, filepath) {
-		return nil, filepath, errors.Wrapf(failure.ErrFileNotExists, "unable to process image, file does exist: %s", filepath)
-	}
+	// no Stat before: it would cost a second request to the remote storages
 	file, err := image.FromStorage(ctx, p.sourceStorage, filepath)
+	if stderrors.Is(err, gostorages.ErrNotExist) {
+		return nil, filepath, errors.Wrapf(failure.ErrFileNotExists, "unable to process image, file does not exist: %s", filepath)
+	}
 	return file, filepath, err
 }
 
