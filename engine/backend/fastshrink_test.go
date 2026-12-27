@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	vips "github.com/cshum/vipsgen/vips816"
+	vips "github.com/cshum/vipsgen/v2/vips816"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -41,7 +41,7 @@ func largeJpeg(t *testing.T, orientation int) []byte {
 	if orientation > 1 {
 		require.NoError(t, img.SetOrientation(orientation))
 	}
-	data, err := img.JpegsaveBuffer(&vips.JpegsaveBufferOptions{Q: 90, Keep: vips.KeepAll})
+	data, err := img.JpegsaveBuffer(&vips.JpegsaveBufferOptions{Q: 90, Keep: vips.Ptr(vips.KeepAll)})
 	require.NoError(t, err)
 	return data
 }
