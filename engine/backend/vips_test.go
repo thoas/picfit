@@ -13,7 +13,7 @@ import (
 	"sync"
 	"testing"
 
-	vips "github.com/cshum/vipsgen/vips816"
+	vips "github.com/cshum/vipsgen/v2/vips816"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/image/bmp"
@@ -198,7 +198,7 @@ func TestVipsExifOrientation(t *testing.T) {
 	require.NoError(t, err)
 	defer img.Close()
 	require.NoError(t, img.SetOrientation(6))
-	data, err := img.JpegsaveBuffer(&vips.JpegsaveBufferOptions{Keep: vips.KeepAll})
+	data, err := img.JpegsaveBuffer(&vips.JpegsaveBufferOptions{Keep: vips.Ptr(vips.KeepAll)})
 	require.NoError(t, err)
 
 	opts := Options{Width: 100, Upscale: true, Format: imagefile.JPEG}

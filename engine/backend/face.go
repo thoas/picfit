@@ -6,7 +6,7 @@ import (
 	"sort"
 	"sync"
 
-	vips "github.com/cshum/vipsgen/vips816"
+	vips "github.com/cshum/vipsgen/v2/vips816"
 	pigo "github.com/esimov/pigo/pkg"
 	"github.com/pkg/errors"
 )
@@ -104,6 +104,7 @@ func grayscale(data []byte, size int) ([]uint8, int, int, error) {
 	image, err := vips.NewThumbnailBuffer(data, size, &vips.ThumbnailBufferOptions{
 		Height:       size,
 		Size:         vips.SizeDown,
+		FailOn:       vips.FailOnError,
 		OptionString: "fail_on=error",
 	})
 	if err != nil {

@@ -10,7 +10,7 @@ import (
 	"slices"
 	"sync"
 
-	vips "github.com/cshum/vipsgen/vips816"
+	vips "github.com/cshum/vipsgen/v2/vips816"
 	"github.com/pkg/errors"
 
 	"github.com/thoas/picfit/constants"
@@ -187,6 +187,9 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 	// libvips thumbnail drops the frames when it crops, they are cropped one by one instead
 	manualCrop = manualCrop || (animated && mode == modeThumbnail)
 
+	// Truncated images must fail like GoImage instead of being rendered grey.
+	// thumbnail_buffer forwards its fail_on to the loader since libvips 8.19 only,
+	// where it overrides the option string: both are set.
 	loaderOptions := "fail_on=error"
 	if animated {
 		loaderOptions += ",n=-1"
@@ -222,6 +225,7 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 		thumbnail, err := b.thumbnail(data, image, coverWidth, &vips.ThumbnailBufferOptions{
 			Height:       coverHeight,
 			Size:         vips.SizeForce,
+			FailOn:       vips.FailOnError,
 			OptionString: loaderOptions,
 		})
 		if err != nil {
@@ -249,11 +253,10 @@ func (b *Vips) scale(ctx context.Context, dst io.Writer, img *imagefile.ImageFil
 		}
 
 		thumbnail, err := b.thumbnail(data, image, width, &vips.ThumbnailBufferOptions{
-			Height: height,
-			Size:   thumbnailSize,
-			Crop:   crop,
-			// thumbnail_buffer does not forward fail_on to the loader, truncated images
-			// would be rendered grey instead of failing like GoImage.
+			Height:       height,
+			Size:         thumbnailSize,
+			Crop:         crop,
+			FailOn:       vips.FailOnError,
 			OptionString: loaderOptions,
 		})
 		if err != nil {
@@ -484,40 +487,40 @@ func (b *Vips) save(dst io.Writer, image *vips.Image, options *Options) error {
 		buf, err = image.JpegsaveBuffer(&vips.JpegsaveBufferOptions{
 			Q:              options.Quality,
 			OptimizeCoding: true,
-			Keep:           vips.KeepNone,
+			Keep:           vips.Ptr(vips.KeepNone),
 		})
 	case imagefile.PNG:
 		buf, err = image.PngsaveBuffer(&vips.PngsaveBufferOptions{
 			// 0 is not passed to libvips, which uses its default
-			Compression: encoding.PngCompression,
+			Compression: optionalInt(encoding.PngCompression),
 			// libvips does not filter rows by default, files are up to twice as big as Go's encoder
 			Filter: vips.PngFilterAll,
-			Keep:   vips.KeepNone,
+			Keep:   vips.Ptr(vips.KeepNone),
 		})
 	case imagefile.WEBP:
 		buf, err = image.WebpsaveBuffer(&vips.WebpsaveBufferOptions{
-			Q: options.Quality,
-			// 0 is a valid effort which vipsgen passes, the default must be set explicitly
-			Effort: encoding.WebpEffort,
-			Keep:   vips.KeepNone,
+			Q: optionalInt(options.Quality),
+			// 0 is a valid effort, the fastest
+			Effort: vips.Ptr(encoding.WebpEffort),
+			Keep:   vips.Ptr(vips.KeepNone),
 		})
 	case imagefile.GIF:
 		buf, err = image.GifsaveBuffer(&vips.GifsaveBufferOptions{
-			Keep: vips.KeepNone,
+			Keep: vips.Ptr(vips.KeepNone),
 		})
 	case imagefile.JXL:
 		buf, err = image.JxlsaveBuffer(&vips.JxlsaveBufferOptions{
-			Q:    options.Quality,
-			Keep: vips.KeepNone,
+			Q:    optionalInt(options.Quality),
+			Keep: vips.Ptr(vips.KeepNone),
 		})
 	case imagefile.AVIF:
 		buf, err = image.HeifsaveBuffer(&vips.HeifsaveBufferOptions{
 			Q:           options.Quality,
 			Bitdepth:    8,
 			Compression: vips.HeifCompressionAv1,
-			// 0 is a valid effort which vipsgen passes, the default must be set explicitly
-			Effort: encoding.AvifEffort,
-			Keep:   vips.KeepNone,
+			// 0 is a valid effort, the fastest
+			Effort: vips.Ptr(encoding.AvifEffort),
+			Keep:   vips.Ptr(vips.KeepNone),
 		})
 	default:
 		return MethodNotImplementedError
@@ -528,6 +531,14 @@ func (b *Vips) save(dst io.Writer, image *vips.Image, options *Options) error {
 
 	_, err = dst.Write(buf)
 	return errors.WithStack(err)
+}
+
+// optionalInt returns nil for 0, which leaves the option to the default of libvips.
+func optionalInt(value int) *int {
+	if value == 0 {
+		return nil
+	}
+	return &value
 }
 
 func vipsCanSave(format imagefile.Format) bool {
